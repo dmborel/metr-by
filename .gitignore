@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+*.tsbuildinfo
+
+# Local Cloudflare Wrangler state (local D1 SQLite)
+.wrangler/
+
+# Local warehouse & collector runtime data
+data/
+
+# Environment & secrets
+.env
+.env.local
+.dev.vars
+
+# OS & logs
+.DS_Store
+*.log
+npm-debug.log*

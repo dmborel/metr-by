@@ -1,0 +1,35 @@
+{
+  "name": "metr-by (Node 22 TypeScript)",
+  "image": "mcr.microsoft.com/devcontainers/typescript-node:22",
+  "remoteUser": "node",
+  "workspaceFolder": "/workspaces/metr-by",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspaces/metr-by,type=bind,consistency=cached",
+  "mounts": [
+    "source=metr-by-node-modules,target=/workspaces/metr-by/node_modules,type=volume"
+  ],
+  "forwardPorts": [8787, 5173],
+  "portsAttributes": {
+    "8787": {
+      "label": "Cloudflare Worker + UI (wrangler dev)",
+      "onAutoForward": "notify"
+    },
+    "5173": {
+      "label": "Vite UI Dev Server",
+      "onAutoForward": "silent"
+    }
+  },
+  "postCreateCommand": "sudo chown -R node:node /workspaces/metr-by/node_modules && npm install",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "dbaeumer.vscode-eslint",
+        "esbenp.prettier-vscode",
+        "alexcvzz.vscode-sqlite"
+      ],
+      "settings": {
+        "typescript.tsdk": "node_modules/typescript/lib",
+        "editor.formatOnSave": true
+      }
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "metr-by",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/shared",
+    "collector",
+    "worker",
+    "web"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "dev:worker": "npm run dev --workspace=worker",
+    "dev:web": "npm run dev --workspace=web",
+    "collect": "npm run collect --workspace=collector --"
+  },
+  "devDependencies": {
+    "@types/node": "22.13.10",
+    "typescript": "5.8.2"
+  }
+}
