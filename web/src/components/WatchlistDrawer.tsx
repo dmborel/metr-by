@@ -94,7 +94,7 @@ export function WatchlistDrawer({
   };
 
   return (
-    <Drawer open={open} onOpenChange={onOpenChange}>
+    <Drawer driver="pointer" open={open} onOpenChange={onOpenChange}>
       <DrawerBackdrop />
       <DrawerContent>
         <div className="sheet-grip" aria-hidden="true" />

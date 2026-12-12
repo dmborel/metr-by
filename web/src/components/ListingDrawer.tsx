@@ -169,6 +169,7 @@ export function ListingDrawer({
 
   return (
     <Drawer
+      driver="pointer"
       open={activeAdId !== null}
       onOpenChange={(open) => {
         if (!open) onClose();
@@ -215,7 +216,8 @@ export function ListingDrawer({
                         key={path}
                         src={kufarThumbUrl(path)}
                         alt={title}
-                        loading="lazy"
+                        loading="eager"
+                        referrerPolicy="no-referrer"
                         className="photo-thumb"
                         onError={() =>
                           setFailedImages((prev) => new Set([...prev, path]))

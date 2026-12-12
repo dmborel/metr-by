@@ -35,7 +35,7 @@ export function DealList({
 
   return (
     <main className="deal-list" aria-label="Лучшие предложения">
-      {slice.map((row) => {
+      {slice.map((row, idx) => {
         const floorWarn =
           row.floor !== null &&
           (row.floor <= 1 || (row.total_floors !== null && row.floor >= row.total_floors));
@@ -66,8 +66,9 @@ export function DealList({
                 alt=""
                 width={52}
                 height={40}
-                loading="lazy"
+                loading={idx < 12 ? "eager" : "lazy"}
                 decoding="async"
+                referrerPolicy="no-referrer"
                 className="deal-thumb"
                 onError={() =>
                   setFailedThumbs((prev) => new Set([...prev, thumbPath]))

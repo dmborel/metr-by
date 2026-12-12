@@ -53,7 +53,7 @@ export function FiltersSheet({
   const allRepairsSelected = REPAIR_OPTIONS.every((r) => filters.repairs.includes(r.value));
 
   return (
-    <Drawer open={open} onOpenChange={(next) => onOpenChange(next)}>
+    <Drawer driver="pointer" open={open} onOpenChange={(next) => onOpenChange(next)}>
       <DrawerBackdrop />
       <DrawerContent>
         <div className="sheet-grip" aria-hidden="true" />

@@ -257,7 +257,8 @@ describe("Mobile-First Russian Best Deals Dashboard (ui-sdk)", () => {
     expect(row).toBeTruthy();
     const thumb = row.querySelector("img");
     expect(thumb?.getAttribute("src")).toBe("https://rms.kufar.by/v1/list_thumbs_2x/adim1/sample.jpg");
-    expect(thumb?.getAttribute("loading")).toBe("lazy");
+    expect(thumb?.getAttribute("loading")).toBe("eager");
+    expect(thumb?.getAttribute("referrerpolicy")).toBe("no-referrer");
 
     // Open Filters sheet and verify numeric price filter updates live count
     await user.click(screen.getByRole("button", { name: "Открыть фильтры" }));

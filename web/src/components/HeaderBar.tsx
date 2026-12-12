@@ -106,7 +106,7 @@ export function HeaderBar({
                 <path d="M8 2a4 4 0 0 0-4 4v2.5L2.5 11h11L12 8.5V6a4 4 0 0 0-4-4Z" />
                 <path d="M6.5 13a1.5 1.5 0 0 0 3 0" />
               </svg>
-              <span>Отслеживаемые</span>
+              <span className="watchlist-btn-label">Отслеживаемые</span>
               {watchlistCount > 0 && (
                 <span className="filter-badge">{watchlistCount}</span>
               )}

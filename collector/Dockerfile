@@ -7,12 +7,13 @@ COPY collector/package.json collector/tsconfig.json ./collector/
 COPY worker/package.json ./worker/
 COPY web/package.json ./web/
 
-RUN npm ci --workspace=@metr-by/shared --workspace=@metr-by/collector --include-workspace-root=false
+RUN npm ci --workspace=@metr-by/shared --workspace=@metr-by/collector --include-workspace-root=true
 
 COPY packages/shared/src ./packages/shared/src
 COPY collector/src ./collector/src
 
 RUN npm run build --workspace=@metr-by/shared && npm run build --workspace=@metr-by/collector
+RUN npm prune --omit=dev --workspace=@metr-by/shared --workspace=@metr-by/collector --include-workspace-root=false
 
 FROM node:22-slim AS runner
 WORKDIR /app

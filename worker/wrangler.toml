@@ -10,5 +10,5 @@ not_found_handling = "single-page-application"
 [[d1_databases]]
 binding = "DB"
 database_name = "metr-by-db"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "e20b8595-2960-4680-9c93-091a301d83e2"
 migrations_dir = "migrations"

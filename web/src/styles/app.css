@@ -492,12 +492,19 @@ input:focus-visible {
   inset-inline: 0;
   bottom: 0;
   max-height: 90dvh;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   background: var(--card);
   border-top: 1px solid var(--border);
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   display: flex;
   flex-direction: column;
   box-shadow: 0 -16px 40px rgba(0, 0, 0, 0.25);
+}
+
+@media (max-width: 480px) {
+  .watchlist-btn-label {
+    display: none;
+  }
 }
 
 @media (min-width: 768px) {
