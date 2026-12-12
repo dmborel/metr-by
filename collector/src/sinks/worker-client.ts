@@ -1,0 +1,144 @@
+import { gzipSync } from "node:zlib";
+import {
+  IngestChunkResponseSchema,
+  InternalStateResponseSchema,
+  type IngestChunkRequest,
+  type IngestChunkResponse,
+  type InternalStateResponse,
+} from "@metr-by/shared";
+
+const INGEST_LISTING_CHUNK_SIZE = 150;
+const INGEST_CLUSTER_CHUNK_SIZE = 500;
+const INGEST_PRICE_EVENT_CHUNK_SIZE = 500;
+const SNAPSHOT_GZIP_THRESHOLD_BYTES = 1_000_000;
+
+export class WorkerClient {
+  constructor(
+    private readonly baseUrl: string,
+    private readonly token: string,
+  ) {}
+
+  private authHeaders(): Record<string, string> {
+    return {
+      Authorization: `Bearer ${this.token}`,
+      "Content-Type": "application/json",
+    };
+  }
+
+  async fetchState(): Promise<InternalStateResponse> {
+    const res = await fetch(`${this.baseUrl}/internal/state`, {
+      method: "GET",
+      headers: this.authHeaders(),
+    });
+    if (!res.ok) {
+      throw new Error(`GET /internal/state failed with HTTP ${res.status}`);
+    }
+    return InternalStateResponseSchema.parse(await res.json());
+  }
+
+  async postChunk(payload: IngestChunkRequest): Promise<IngestChunkResponse> {
+    const res = await fetch(`${this.baseUrl}/internal/ingest`, {
+      method: "POST",
+      headers: this.authHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const text = (await res.text()).slice(0, 300);
+      throw new Error(`POST /internal/ingest failed with HTTP ${res.status}: ${text}`);
+    }
+    return IngestChunkResponseSchema.parse(await res.json());
+  }
+
+  async pushAll(basePayload: Omit<IngestChunkRequest, "is_final_chunk">): Promise<{
+    chunksSent: number;
+    listingsUpserted: number;
+    priceEventsInserted: number;
+    snapshotsUpdated: number;
+    listingsInactivated: number;
+  }> {
+    let chunksSent = 0;
+    let listingsUpserted = 0;
+    let priceEventsInserted = 0;
+    let snapshotsUpdated = 0;
+    let listingsInactivated = 0;
+
+    const send = async (overrides: Partial<IngestChunkRequest> & { is_final_chunk: boolean }) => {
+      const chunkReq: IngestChunkRequest = {
+        run_id: basePayload.run_id,
+        run_type: basePayload.run_type,
+        status: basePayload.status,
+        shards_completed: basePayload.shards_completed,
+        shards_expected: basePayload.shards_expected,
+        ads_fetched: basePayload.ads_fetched,
+        started_at: basePayload.started_at,
+        finished_at: overrides.is_final_chunk ? basePayload.finished_at : undefined,
+        reconcile_source: basePayload.reconcile_source,
+        listings: [],
+        clusters: [],
+        price_events: [],
+        ai_verdicts: [],
+        ...overrides,
+      };
+      const resp = await this.postChunk(chunkReq);
+      chunksSent++;
+      listingsUpserted += resp.listings_upserted;
+      priceEventsInserted += resp.price_events_inserted;
+      snapshotsUpdated += resp.snapshots_updated;
+      listingsInactivated += resp.listings_inactivated;
+    };
+
+    // 1. Chunk listing upserts (150/request -> 2 D1 statements/request)
+    for (let i = 0; i < basePayload.listings.length; i += INGEST_LISTING_CHUNK_SIZE) {
+      await send({
+        is_final_chunk: false,
+        listings: basePayload.listings.slice(i, i + INGEST_LISTING_CHUNK_SIZE),
+      });
+    }
+
+    // 2. Chunk cluster upserts (500/request -> <=7 D1 statements/request)
+    for (let i = 0; i < basePayload.clusters.length; i += INGEST_CLUSTER_CHUNK_SIZE) {
+      await send({
+        is_final_chunk: false,
+        clusters: basePayload.clusters.slice(i, i + INGEST_CLUSTER_CHUNK_SIZE),
+      });
+    }
+
+    // 3. Chunk price events (500/request)
+    for (let i = 0; i < basePayload.price_events.length; i += INGEST_PRICE_EVENT_CHUNK_SIZE) {
+      await send({
+        is_final_chunk: false,
+        price_events: basePayload.price_events.slice(i, i + INGEST_PRICE_EVENT_CHUNK_SIZE),
+      });
+    }
+
+    // 4. Send each snapshot in its own lightweight request (gzip-wrap if > 1 MB to stay well under D1's 2 MB row limit)
+    if (basePayload.snapshots && basePayload.snapshots.length > 0) {
+      for (const snap of basePayload.snapshots) {
+        const body =
+          Buffer.byteLength(snap.body, "utf8") > SNAPSHOT_GZIP_THRESHOLD_BYTES
+            ? `gz:${gzipSync(Buffer.from(snap.body, "utf8")).toString("base64")}`
+            : snap.body;
+        await send({
+          is_final_chunk: false,
+          snapshots: [{ ...snap, body }],
+        });
+      }
+    }
+
+    // 5. Final lightweight commit chunk: AI verdicts, rent benchmarks, seen_ad_ids reconciliation & finished_at
+    await send({
+      is_final_chunk: true,
+      ai_verdicts: basePayload.ai_verdicts,
+      rent_benchmarks: basePayload.rent_benchmarks,
+      seen_ad_ids: basePayload.seen_ad_ids,
+    });
+
+    return {
+      chunksSent,
+      listingsUpserted,
+      priceEventsInserted,
+      snapshotsUpdated,
+      listingsInactivated,
+    };
+  }
+}

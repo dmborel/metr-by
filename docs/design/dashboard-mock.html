@@ -1,0 +1,976 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>metr.by — Минск (Mobile-First)</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body { font-feature-settings: "cv02", "cv03", "cv04", "cv11"; }
+    .num { font-variant-numeric: tabular-nums; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* ui-sdk [data-slot] primitives */
+    [data-slot="segmented-control"] {
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--background);
+      padding: 2px;
+      gap: 1px;
+    }
+    [data-slot="segmented-control-item"] {
+      padding: 5px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--muted-foreground);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 120ms ease, color 120ms ease;
+    }
+    [data-slot="segmented-control-item"][data-state="checked"] {
+      background: var(--content);
+      color: var(--foreground);
+    }
+
+    [data-slot="select-trigger"],
+    [data-slot="input"] {
+      background: var(--background);
+      color: var(--foreground);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 13px;
+      height: 36px;
+      padding: 0 10px;
+      outline: none;
+    }
+    [data-slot="select-trigger"]:focus,
+    [data-slot="input"]:focus {
+      border-color: var(--foreground);
+    }
+
+    [data-slot="toggle-item"] {
+      padding: 6px 11px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--muted-foreground);
+      font-size: 12px;
+      cursor: pointer;
+      transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+    }
+    [data-slot="toggle-item"][data-state="on"] {
+      background: var(--foreground);
+      color: var(--background);
+      border-color: var(--foreground);
+      font-weight: 500;
+    }
+
+    [data-slot="switch"] {
+      position: relative;
+      width: 36px;
+      height: 20px;
+      border-radius: 999px;
+      background: var(--border);
+      cursor: pointer;
+      transition: background 140ms ease;
+      flex-shrink: 0;
+    }
+    [data-slot="switch"][data-state="checked"] {
+      background: var(--foreground);
+    }
+    [data-slot="switch-thumb"] {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 999px;
+      background: var(--background);
+      transition: transform 140ms ease;
+    }
+    [data-slot="switch"][data-state="checked"] [data-slot="switch-thumb"] {
+      transform: translateX(16px);
+    }
+
+    /* Mobile-first Bottom Sheet (slides from bottom on mobile, right on md+) */
+    [data-slot="sheet-root"][data-open="false"] {
+      pointer-events: none;
+      opacity: 0;
+    }
+    [data-slot="sheet-root"][data-open="true"] {
+      pointer-events: auto;
+      opacity: 1;
+    }
+    [data-slot="sheet-content"] {
+      transform: translateY(100%);
+      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    [data-slot="sheet-root"][data-open="true"] [data-slot="sheet-content"] {
+      transform: translateY(0);
+    }
+    @media (min-width: 768px) {
+      [data-slot="sheet-content"] {
+        transform: translateX(100%);
+      }
+      [data-slot="sheet-root"][data-open="true"] [data-slot="sheet-content"] {
+        transform: translateX(0);
+      }
+    }
+
+    .deal-row:active,
+    .deal-row:hover {
+      background: var(--content);
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+
+  <!-- Mobile-First App Shell (centered cleanly on desktop, edge-to-edge on mobile) -->
+  <div class="max-w-2xl mx-auto min-h-screen flex flex-col">
+
+    <!-- Sticky Compact Header -->
+    <header class="sticky top-0 z-30 bg-[var(--background)]/95 backdrop-blur border-b border-[var(--border)] px-3.5 py-2.5 space-y-2.5">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-baseline gap-2 min-w-0">
+          <span class="text-sm font-semibold tracking-tight">metr.by</span>
+          <span class="text-xs text-[var(--muted-foreground)] truncate">Минск · 11 442</span>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <select id="sortSelect" aria-label="Сортировка" class="h-8 px-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)] cursor-pointer outline-none">
+            <option value="score">По выгоде</option>
+            <option value="discount">Скидка %</option>
+            <option value="drop">Снижение $</option>
+            <option value="price">Дешевле</option>
+            <option value="dom">Дольше CDOM</option>
+          </select>
+
+          <button
+            type="button"
+            id="openFiltersBtn"
+            data-slot="dialog-trigger"
+            class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--muted-foreground)] text-xs font-medium cursor-pointer"
+          >
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+              <path d="M2 4h12M4 8h8M6 12h4"/>
+            </svg>
+            <span>Фильтры</span>
+            <span id="filterCountBadge" class="hidden text-[11px] font-mono px-1.5 rounded bg-[var(--foreground)] text-[var(--background)]">0</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Horizontal Quick Filter Strip (Rooms + Market) -->
+      <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+        <div data-slot="segmented-control" role="radiogroup" aria-label="Комнат" id="roomsControl">
+          <button type="button" data-slot="segmented-control-item" data-value="all" data-state="checked">Все</button>
+          <button type="button" data-slot="segmented-control-item" data-value="1" data-state="unchecked">1к</button>
+          <button type="button" data-slot="segmented-control-item" data-value="2" data-state="unchecked">2к</button>
+          <button type="button" data-slot="segmented-control-item" data-value="3" data-state="unchecked">3к</button>
+          <button type="button" data-slot="segmented-control-item" data-value="4" data-state="unchecked">4+</button>
+        </div>
+
+        <div data-slot="segmented-control" role="radiogroup" aria-label="Рынок" id="condControl">
+          <button type="button" data-slot="segmented-control-item" data-value="all" data-state="checked">Все</button>
+          <button type="button" data-slot="segmented-control-item" data-value="sec" data-state="unchecked">Втор.</button>
+          <button type="button" data-slot="segmented-control-item" data-value="new" data-state="unchecked">Нов.</button>
+        </div>
+      </div>
+
+      <!-- Active Filter Chips (only visible when popup filters active) -->
+      <div id="activeChips" class="hidden items-center gap-1.5 overflow-x-auto no-scrollbar text-xs"></div>
+    </header>
+
+    <!-- Ultra-Compact 2-Column Hairline Metric Strip -->
+    <section class="border-b border-[var(--border)] px-3.5" aria-label="Сводка">
+      <div class="grid grid-cols-2 divide-x divide-[var(--border)] py-2.5">
+        <div class="pr-3">
+          <div class="text-[11px] text-[var(--muted-foreground)]">Медиана и средняя</div>
+          <div id="kpiPpsm" class="text-base font-semibold num tracking-tight">$1 615/м²</div>
+          <div id="kpiAvgPrice" class="text-[11px] text-[var(--muted-foreground)] num truncate">средн. $1 651 · $101k</div>
+        </div>
+        <div class="pl-3">
+          <div class="text-[11px] text-[var(--muted-foreground)]">Снижения цены</div>
+          <div class="flex items-baseline gap-1.5">
+            <span id="kpiDrops" class="text-base font-semibold num tracking-tight">5</span>
+            <span id="kpiDropsSub" class="text-[11px] num" style="color:var(--success)">средн. −$5 320</span>
+          </div>
+          <div id="kpiMeta" class="text-[11px] text-[var(--muted-foreground)] num truncate">CDOM 47д · скидка ≥10%: 4</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Mobile-First Compact 2-Line Deal Rows (~56px each, 100% width used, 0 horizontal overflow) -->
+    <main class="flex-1 divide-y divide-[var(--border)]" id="dealsList" aria-label="Лучшие предложения"></main>
+
+    <div id="emptyState" class="hidden py-14 px-4 text-center space-y-2">
+      <p class="text-xs text-[var(--muted-foreground)]">Нет квартир по заданным фильтрам.</p>
+      <button type="button" id="emptyResetBtn" class="text-xs underline underline-offset-4 text-[var(--foreground)] cursor-pointer">
+        Сбросить фильтры
+      </button>
+    </div>
+  </div>
+
+  <!-- Detailed Filters Bottom Sheet (Mobile-first) -->
+  <div
+    id="filtersSheet"
+    data-slot="sheet-root"
+    data-open="false"
+    class="fixed inset-0 z-50 transition-opacity duration-150"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="filtersTitle"
+  >
+    <div id="filtersBackdrop" class="absolute inset-0 bg-black/50"></div>
+    <div
+      data-slot="sheet-content"
+      class="absolute inset-x-0 bottom-0 md:inset-y-0 md:left-auto md:w-full md:max-w-md bg-[var(--card)] border-t md:border-t-0 md:border-l border-[var(--border)] rounded-t-2xl md:rounded-none max-h-[88vh] md:max-h-none flex flex-col shadow-2xl"
+    >
+      <!-- Mobile drag handle -->
+      <div class="md:hidden flex justify-center pt-2.5 pb-1">
+        <div class="w-9 h-1 rounded-full bg-[var(--border)]"></div>
+      </div>
+
+      <div class="flex items-center justify-between px-4 py-3 border-b border-[var(--border)]">
+        <h2 id="filtersTitle" class="text-sm font-semibold tracking-tight">Фильтры</h2>
+        <button type="button" id="closeFiltersBtn" aria-label="Закрыть" class="p-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <path d="M4 4l8 8M12 4l-8 8"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-4 overflow-y-auto space-y-4 text-xs">
+        <!-- Район -->
+        <div class="space-y-1.5">
+          <label for="districtSelect" class="text-[11px] uppercase tracking-wider text-[var(--muted-foreground)] block">Район Минска</label>
+          <select id="districtSelect" data-slot="select-trigger" class="w-full">
+            <option value="all">Все районы</option>
+            <option value="Московский">Московский</option>
+            <option value="Октябрьский">Октябрьский</option>
+            <option value="Фрунзенский">Фрунзенский</option>
+            <option value="Центральный">Центральный</option>
+            <option value="Первомайский">Первомайский</option>
+            <option value="Советский">Советский</option>
+          </select>
+        </div>
+
+        <!-- Цена -->
+        <div class="space-y-1.5">
+          <div class="text-[11px] uppercase tracking-wider text-[var(--muted-foreground)]">Цена, USD</div>
+          <div class="grid grid-cols-2 gap-2">
+            <input id="minPriceInput" data-slot="input" type="number" inputmode="numeric" step="5000" placeholder="от" class="w-full num" />
+            <input id="maxPriceInput" data-slot="input" type="number" inputmode="numeric" step="5000" placeholder="до" class="w-full num" />
+          </div>
+        </div>
+
+        <!-- Площадь и Год -->
+        <div class="grid grid-cols-2 gap-3">
+          <div class="space-y-1.5">
+            <div class="text-[11px] uppercase tracking-wider text-[var(--muted-foreground)]">Площадь, м²</div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <input id="minAreaInput" data-slot="input" type="number" inputmode="numeric" placeholder="от" class="w-full num" />
+              <input id="maxAreaInput" data-slot="input" type="number" inputmode="numeric" placeholder="до" class="w-full num" />
+            </div>
+          </div>
+          <div class="space-y-1.5">
+            <div class="text-[11px] uppercase tracking-wider text-[var(--muted-foreground)]">Год от</div>
+            <input id="minYearInput" data-slot="input" type="number" inputmode="numeric" placeholder="например 2010" class="w-full num" />
+          </div>
+        </div>
+
+        <!-- Метро и Скидка -->
+        <div class="grid grid-cols-2 gap-3">
+          <div class="space-y-1.5">
+            <label for="maxMetroSelect" class="text-[11px] uppercase tracking-wider text-[var(--muted-foreground)] block">До метро</label>
+            <select id="maxMetroSelect" data-slot="select-trigger" class="w-full">
+              <option value="99">Любое</option>
+              <option value="5">до 5 мин</option>
+              <option value="10">до 10 мин</option>
+              <option value="15">до 15 мин</option>
+            </select>
+          </div>
+          <div class="space-y-1.5">
+            <label for="minDiscountSelect" class="text-[11px] uppercase tracking-wider text-[var(--muted-foreground)] block">Скидка к рынку</label>
+            <select id="minDiscountSelect" data-slot="select-trigger" class="w-full">
+              <option value="0">Любая</option>
+              <option value="5">от 5%</option>
+              <option value="10">от 10%</option>
+              <option value="12">от 12%</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Материал стен -->
+        <div class="space-y-1.5">
+          <div class="text-[11px] uppercase tracking-wider text-[var(--muted-foreground)]">Стены</div>
+          <div class="flex flex-wrap gap-1.5" id="houseTypeGroup">
+            <button type="button" data-slot="toggle-item" data-value="Каркасно-блочный" data-state="off">Каркас-блок</button>
+            <button type="button" data-slot="toggle-item" data-value="Кирпичный" data-state="off">Кирпич</button>
+            <button type="button" data-slot="toggle-item" data-value="Панельный" data-state="off">Панель</button>
+          </div>
+        </div>
+
+        <!-- Ремонт -->
+        <div class="space-y-1.5">
+          <div class="text-[11px] uppercase tracking-wider text-[var(--muted-foreground)]">Ремонт</div>
+          <div class="flex flex-wrap gap-1.5" id="repairGroup">
+            <button type="button" data-slot="toggle-item" data-value="Без отделки" data-state="off">Без отделки</button>
+            <button type="button" data-slot="toggle-item" data-value="Требует ремонта" data-state="off">Под ремонт</button>
+            <button type="button" data-slot="toggle-item" data-value="Хороший" data-state="off">Хороший</button>
+            <button type="button" data-slot="toggle-item" data-value="Евроремонт" data-state="off">Евроремонт</button>
+            <button type="button" data-slot="toggle-item" data-value="Дизайнерский" data-state="off">Дизайнерский</button>
+          </div>
+        </div>
+
+        <!-- Переключатели -->
+        <div class="pt-3 border-t border-[var(--border)] space-y-3">
+          <div class="flex items-center justify-between">
+            <span>Только со снижением цены</span>
+            <button type="button" id="onlyDropsSwitch" role="switch" aria-checked="false" data-slot="switch" data-state="unchecked">
+              <span data-slot="switch-thumb"></span>
+            </button>
+          </div>
+          <div class="flex items-center justify-between">
+            <span>Не первый этаж</span>
+            <button type="button" id="notFirstSwitch" role="switch" aria-checked="false" data-slot="switch" data-state="unchecked">
+              <span data-slot="switch-thumb"></span>
+            </button>
+          </div>
+          <div class="flex items-center justify-between">
+            <span>Не последний этаж</span>
+            <button type="button" id="notLastSwitch" role="switch" aria-checked="false" data-slot="switch" data-state="unchecked">
+              <span data-slot="switch-thumb"></span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Thumb-friendly sticky footer -->
+      <div class="flex items-center gap-2 px-4 py-3 border-t border-[var(--border)] bg-[var(--background)]">
+        <button type="button" id="resetPopupBtn" class="h-10 px-3 rounded-lg border border-[var(--border)] text-xs text-[var(--muted-foreground)] cursor-pointer">
+          Сбросить
+        </button>
+        <button type="button" id="applyFiltersBtn" class="flex-1 h-10 rounded-lg font-medium text-xs bg-[var(--foreground)] text-[var(--background)] cursor-pointer">
+          Показать
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Listing Detail Bottom Sheet / Drawer -->
+  <div
+    id="detailDrawer"
+    data-slot="sheet-root"
+    data-open="false"
+    class="fixed inset-0 z-50 transition-opacity duration-150"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="drawerTitle"
+  >
+    <div id="drawerBackdrop" class="absolute inset-0 bg-black/50"></div>
+    <aside
+      data-slot="sheet-content"
+      class="absolute inset-x-0 bottom-0 md:inset-y-0 md:left-auto md:w-full md:max-w-md bg-[var(--card)] border-t md:border-t-0 md:border-l border-[var(--border)] rounded-t-2xl md:rounded-none max-h-[90vh] md:max-h-none flex flex-col shadow-2xl"
+    >
+      <div class="md:hidden flex justify-center pt-2.5 pb-1">
+        <div class="w-9 h-1 rounded-full bg-[var(--border)]"></div>
+      </div>
+
+      <div class="flex items-center justify-between px-4 py-3 border-b border-[var(--border)]">
+        <span id="drawerId" class="text-xs font-mono text-[var(--muted-foreground)]"></span>
+        <button id="closeDrawerBtn" type="button" aria-label="Закрыть" class="p-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <path d="M4 4l8 8M12 4l-8 8"/>
+          </svg>
+        </button>
+      </div>
+
+      <div id="drawerBody" class="flex-1 overflow-y-auto px-4 py-4 space-y-5 text-xs"></div>
+    </aside>
+  </div>
+
+  <script>
+    function planSvg(seed) {
+      const variants = [
+        `<svg viewBox="0 0 160 90" class="w-full h-full"><rect width="160" height="90" fill="var(--content)"/><path d="M24 14h112v62H24z" fill="none" stroke="var(--border)" stroke-width="1.5"/><path d="M84 14v62M24 44h60M84 52h52" stroke="var(--muted-foreground)" stroke-opacity="0.45" stroke-width="1.2"/></svg>`,
+        `<svg viewBox="0 0 160 90" class="w-full h-full"><rect width="160" height="90" fill="var(--content)"/><path d="M20 12h120v66H20z" fill="none" stroke="var(--border)" stroke-width="1.5"/><path d="M72 12v38h68M72 50v28M20 42h52" stroke="var(--muted-foreground)" stroke-opacity="0.45" stroke-width="1.2"/></svg>`,
+        `<svg viewBox="0 0 160 90" class="w-full h-full"><rect width="160" height="90" fill="var(--content)"/><path d="M28 12h104v66H28z" fill="none" stroke="var(--border)" stroke-width="1.5"/><path d="M80 12v66M28 40h52M80 48h52" stroke="var(--muted-foreground)" stroke-opacity="0.45" stroke-width="1.2"/></svg>`
+      ];
+      return variants[seed % variants.length];
+    }
+
+    const MOCK_LISTINGS = [
+      {
+        ad_id: "1094812011",
+        title: "пр-т Дзержинского, 15",
+        district: "Московский",
+        microdistrict: "Грушевка",
+        complex: "ЖК Гранд Хаус",
+        rooms: 1,
+        is_new_build: false,
+        price_usd: 64900,
+        area_total: 42.6,
+        area_snb: 44.8,
+        area_living: 22.4,
+        floor: 6,
+        total_floors: 18,
+        year_built: 2019,
+        house_type: "Каркасно-блочный",
+        flat_repair: "Хороший",
+        metro_station: "Грушевка",
+        metro_walk_min: 4,
+        cdom_days: 58,
+        deal_score: 91,
+        peer_discount_pct: 14.2,
+        total_drop_usd: -4100,
+        ai_note: "На 14.2% ниже медианы каркасно-блочных домов Грушевки. Два снижения за 58 дней (−$4 100) — продавец готов к торгу. Окна выходят на проспект.",
+        history: [
+          { date: "12 окт", price: 69000, delta: 0 },
+          { date: "9 ноя", price: 66900, delta: -2100 },
+          { date: "3 дек", price: 64900, delta: -2000 }
+        ],
+        siblings: [
+          { ad_id: "1094812011", agency: "ЭТАЖИ", price: 64900 },
+          { ad_id: "1095104420", agency: "Твоя Столица", price: 66500 }
+        ]
+      },
+      {
+        ad_id: "1098223104",
+        title: "ул. Притыцкого, 84",
+        district: "Фрунзенский",
+        microdistrict: "Кунцевщина",
+        complex: null,
+        rooms: 2,
+        is_new_build: false,
+        price_usd: 74500,
+        area_total: 52.4,
+        area_snb: 54.1,
+        area_living: 31.2,
+        floor: 4,
+        total_floors: 9,
+        year_built: 1998,
+        house_type: "Панельный",
+        flat_repair: "Евроремонт",
+        metro_station: "Кунцевщина",
+        metro_walk_min: 5,
+        cdom_days: 47,
+        deal_score: 86,
+        peer_discount_pct: 11.4,
+        total_drop_usd: -3500,
+        ai_note: "Готовая двушка в 5 минутах от метро. Свежая кухня и санузел по фото; $1 422/м² на 11.4% дешевле аналогов района.",
+        history: [
+          { date: "24 окт", price: 78000, delta: 0 },
+          { date: "28 ноя", price: 74500, delta: -3500 }
+        ],
+        siblings: [{ ad_id: "1098223104", agency: "Собственник", price: 74500 }]
+      },
+      {
+        ad_id: "1099014512",
+        title: "ул. Игоря Лученка, 22",
+        district: "Октябрьский",
+        microdistrict: "Минск-Мир",
+        complex: "ЖК Minsk World",
+        rooms: 1,
+        is_new_build: true,
+        price_usd: 57200,
+        area_total: 40.1,
+        area_snb: 41.5,
+        area_living: 36.0,
+        floor: 8,
+        total_floors: 25,
+        year_built: 2026,
+        house_type: "Каркасно-блочный",
+        flat_repair: "Без отделки",
+        metro_station: "Аэродромная",
+        metro_walk_min: 5,
+        cdom_days: 19,
+        deal_score: 83,
+        peer_discount_pct: 9.8,
+        total_drop_usd: 0,
+        ai_note: "Одна из самых низких цен за метр ($1 426/м²) рядом с новой м. Аэродромная. Черновая отделка — заложите ~$12–15 тыс. на ремонт.",
+        history: [{ date: "21 ноя", price: 57200, delta: 0 }],
+        siblings: [{ ad_id: "1099014512", agency: "Dana Holdings", price: 57200 }]
+      },
+      {
+        ad_id: "1093556710",
+        title: "ул. Ложинская, 16",
+        district: "Первомайский",
+        microdistrict: "Уручье",
+        complex: "ЖК Вивальди",
+        rooms: 3,
+        is_new_build: false,
+        price_usd: 129000,
+        area_total: 84.5,
+        area_snb: 87.2,
+        area_living: 51.0,
+        floor: 9,
+        total_floors: 14,
+        year_built: 2015,
+        house_type: "Каркасно-блочный",
+        flat_repair: "Хороший",
+        metro_station: "Уручье",
+        metro_walk_min: 7,
+        cdom_days: 72,
+        deal_score: 82,
+        peer_discount_pct: 10.6,
+        total_drop_usd: -6000,
+        ai_note: "Семейная трёшка в ЖК Вивальди после 72 дней в продаже и снижения на −$6 000. Две лоджии, рядом парк и школы.",
+        history: [
+          { date: "29 сен", price: 135000, delta: 0 },
+          { date: "18 ноя", price: 129000, delta: -6000 }
+        ],
+        siblings: [
+          { ad_id: "1093556710", agency: "Авангард", price: 129000 },
+          { ad_id: "1093901122", agency: "ЭТАЖИ", price: 131000 }
+        ]
+      },
+      {
+        ad_id: "1097710023",
+        title: "ул. Сторожовская, 8",
+        district: "Центральный",
+        microdistrict: "Немига",
+        complex: null,
+        rooms: 2,
+        is_new_build: false,
+        price_usd: 118000,
+        area_total: 58.0,
+        area_snb: 59.4,
+        area_living: 34.5,
+        floor: 9,
+        total_floors: 9,
+        year_built: 1986,
+        house_type: "Кирпичный",
+        flat_repair: "Требует ремонта",
+        metro_station: "Немига",
+        metro_walk_min: 6,
+        cdom_days: 34,
+        deal_score: 80,
+        peer_discount_pct: 12.1,
+        total_drop_usd: -5000,
+        ai_note: "Кирпичный дом у Свислочи на 12.1% ниже аналогов центра, но последний этаж (9/9) и требуется полный ремонт (~$22 тыс.).",
+        history: [
+          { date: "6 ноя", price: 123000, delta: 0 },
+          { date: "1 дек", price: 118000, delta: -5000 }
+        ],
+        siblings: [{ ad_id: "1097710023", agency: "Сильван", price: 118000 }]
+      },
+      {
+        ad_id: "1096003219",
+        title: "ул. Сурганова, 42",
+        district: "Советский",
+        microdistrict: "Комаровка",
+        complex: null,
+        rooms: 4,
+        is_new_build: false,
+        price_usd: 152000,
+        area_total: 96.0,
+        area_snb: 98.5,
+        area_living: 62.0,
+        floor: 1,
+        total_floors: 9,
+        year_built: 2004,
+        house_type: "Кирпичный",
+        flat_repair: "Хороший",
+        metro_station: "Академия наук",
+        metro_walk_min: 8,
+        cdom_days: 89,
+        deal_score: 78,
+        peer_discount_pct: 9.4,
+        total_drop_usd: -8000,
+        ai_note: "Просторная 4-комн. в кирпичном доме ($1 583/м²). 89 дней в продаже и −$8 000, но первый этаж (1/9).",
+        history: [
+          { date: "12 сен", price: 160000, delta: 0 },
+          { date: "10 ноя", price: 152000, delta: -8000 }
+        ],
+        siblings: [{ ad_id: "1096003219", agency: "7 Этажей", price: 152000 }]
+      },
+      {
+        ad_id: "1099118831",
+        title: "ул. Мстиславца, 12",
+        district: "Первомайский",
+        microdistrict: "Восток",
+        complex: "ЖК Маяк Минска",
+        rooms: 2,
+        is_new_build: true,
+        price_usd: 109500,
+        area_total: 55.2,
+        area_snb: 57.0,
+        area_living: 32.0,
+        floor: 11,
+        total_floors: 19,
+        year_built: 2024,
+        house_type: "Каркасно-блочный",
+        flat_repair: "Дизайнерский",
+        metro_station: "Восток",
+        metro_walk_min: 6,
+        cdom_days: 11,
+        deal_score: 74,
+        peer_discount_pct: 4.1,
+        total_drop_usd: 0,
+        ai_note: "Дизайнерский ремонт рядом с Dana Mall и м. Восток. Цена близка к рынку ($1 984/м²), скидка умеренная.",
+        history: [{ date: "29 ноя", price: 109500, delta: 0 }],
+        siblings: [{ ad_id: "1099118831", agency: "ЭТАЖИ", price: 109500 }]
+      }
+    ];
+
+    const state = {
+      rooms: "all",
+      cond: "all",
+      district: "all",
+      minPrice: null,
+      maxPrice: null,
+      minArea: null,
+      maxArea: null,
+      minYear: null,
+      maxMetro: 99,
+      minDiscount: 0,
+      houseTypes: new Set(),
+      repairs: new Set(),
+      onlyDrops: false,
+      notFirst: false,
+      notLast: false,
+      sort: "score",
+      selectedAd: null
+    };
+
+    const fmtUsd = (n) => "$" + Math.abs(Math.round(n)).toLocaleString("ru-RU");
+    const fmtCompactUsd = (n) => n >= 1000 ? `$${Math.round(n / 1000)}k` : fmtUsd(n);
+    const fmtSignedUsd = (n) => (n < 0 ? "−" : "+") + fmtUsd(n);
+    const median = (arr) => {
+      if (!arr.length) return 0;
+      const s = [...arr].sort((a, b) => a - b);
+      const m = Math.floor(s.length / 2);
+      return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+    };
+
+    function filtered() {
+      return MOCK_LISTINGS.filter((l) => {
+        if (state.rooms !== "all") {
+          const r = Number(state.rooms);
+          if (r === 4 ? l.rooms < 4 : l.rooms !== r) return false;
+        }
+        if (state.cond === "sec" && l.is_new_build) return false;
+        if (state.cond === "new" && !l.is_new_build) return false;
+        if (state.district !== "all" && l.district !== state.district) return false;
+        if (state.minPrice !== null && l.price_usd < state.minPrice) return false;
+        if (state.maxPrice !== null && l.price_usd > state.maxPrice) return false;
+        if (state.minArea !== null && l.area_total < state.minArea) return false;
+        if (state.maxArea !== null && l.area_total > state.maxArea) return false;
+        if (state.minYear !== null && l.year_built < state.minYear) return false;
+        if (l.metro_walk_min > state.maxMetro) return false;
+        if (l.peer_discount_pct < state.minDiscount) return false;
+        if (state.houseTypes.size && !state.houseTypes.has(l.house_type)) return false;
+        if (state.repairs.size && !state.repairs.has(l.flat_repair)) return false;
+        if (state.onlyDrops && l.total_drop_usd >= 0) return false;
+        if (state.notFirst && l.floor <= 1) return false;
+        if (state.notLast && l.floor >= l.total_floors) return false;
+        return true;
+      }).sort((a, b) => {
+        if (state.sort === "discount") return b.peer_discount_pct - a.peer_discount_pct;
+        if (state.sort === "drop") return a.total_drop_usd - b.total_drop_usd;
+        if (state.sort === "price") return a.price_usd - b.price_usd;
+        if (state.sort === "dom") return b.cdom_days - a.cdom_days;
+        return b.deal_score - a.deal_score;
+      });
+    }
+
+    function activeTags() {
+      const tags = [];
+      if (state.district !== "all") tags.push({ label: state.district, clear: () => { state.district = "all"; } });
+      if (state.minPrice || state.maxPrice) {
+        const label = state.minPrice && state.maxPrice
+          ? `${fmtCompactUsd(state.minPrice)}–${fmtCompactUsd(state.maxPrice)}`
+          : state.minPrice ? `от ${fmtCompactUsd(state.minPrice)}` : `до ${fmtCompactUsd(state.maxPrice)}`;
+        tags.push({ label, clear: () => { state.minPrice = null; state.maxPrice = null; } });
+      }
+      if (state.minArea || state.maxArea) {
+        tags.push({ label: `${state.minArea ?? "…"}–${state.maxArea ?? "…"} м²`, clear: () => { state.minArea = null; state.maxArea = null; } });
+      }
+      if (state.minYear) tags.push({ label: `от ${state.minYear} г.`, clear: () => { state.minYear = null; } });
+      if (state.maxMetro < 99) tags.push({ label: `метро ≤${state.maxMetro}м`, clear: () => { state.maxMetro = 99; } });
+      if (state.minDiscount > 0) tags.push({ label: `скидка ≥${state.minDiscount}%`, clear: () => { state.minDiscount = 0; } });
+      for (const h of state.houseTypes) tags.push({ label: h, clear: () => state.houseTypes.delete(h) });
+      for (const r of state.repairs) tags.push({ label: r, clear: () => state.repairs.delete(r) });
+      if (state.onlyDrops) tags.push({ label: "со снижением", clear: () => { state.onlyDrops = false; } });
+      if (state.notFirst) tags.push({ label: "не 1-й", clear: () => { state.notFirst = false; } });
+      if (state.notLast) tags.push({ label: "не посл.", clear: () => { state.notLast = false; } });
+      return tags;
+    }
+
+    function syncControls() {
+      ["roomsControl", "condControl"].forEach((id) => {
+        const key = id === "roomsControl" ? "rooms" : "cond";
+        document.querySelectorAll(`#${id} [data-slot="segmented-control-item"]`).forEach((b) =>
+          b.setAttribute("data-state", b.dataset.value === state[key] ? "checked" : "unchecked")
+        );
+      });
+      document.getElementById("districtSelect").value = state.district;
+      document.getElementById("minPriceInput").value = state.minPrice ?? "";
+      document.getElementById("maxPriceInput").value = state.maxPrice ?? "";
+      document.getElementById("minAreaInput").value = state.minArea ?? "";
+      document.getElementById("maxAreaInput").value = state.maxArea ?? "";
+      document.getElementById("minYearInput").value = state.minYear ?? "";
+      document.getElementById("maxMetroSelect").value = String(state.maxMetro);
+      document.getElementById("minDiscountSelect").value = String(state.minDiscount);
+
+      document.querySelectorAll("#houseTypeGroup [data-slot='toggle-item']").forEach((b) =>
+        b.setAttribute("data-state", state.houseTypes.has(b.dataset.value) ? "on" : "off")
+      );
+      document.querySelectorAll("#repairGroup [data-slot='toggle-item']").forEach((b) =>
+        b.setAttribute("data-state", state.repairs.has(b.dataset.value) ? "on" : "off")
+      );
+
+      [
+        ["onlyDropsSwitch", state.onlyDrops],
+        ["notFirstSwitch", state.notFirst],
+        ["notLastSwitch", state.notLast]
+      ].forEach(([id, on]) => {
+        const el = document.getElementById(id);
+        el.setAttribute("data-state", on ? "checked" : "unchecked");
+        el.setAttribute("aria-checked", String(on));
+      });
+    }
+
+    function render() {
+      const rows = filtered();
+      const tags = activeTags();
+
+      const badge = document.getElementById("filterCountBadge");
+      badge.textContent = String(tags.length);
+      badge.classList.toggle("hidden", tags.length === 0);
+      document.getElementById("applyFiltersBtn").textContent = `Показать (${rows.length})`;
+
+      const chipsEl = document.getElementById("activeChips");
+      chipsEl.innerHTML = "";
+      chipsEl.classList.toggle("hidden", tags.length === 0);
+      chipsEl.classList.toggle("flex", tags.length > 0);
+      for (const t of tags) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--content)] text-[var(--foreground)] whitespace-nowrap cursor-pointer";
+        btn.innerHTML = `<span>${t.label}</span><span class="text-[var(--muted-foreground)]">×</span>`;
+        btn.addEventListener("click", () => { t.clear(); syncControls(); render(); });
+        chipsEl.appendChild(btn);
+      }
+
+      // Metric strip
+      const ppsmArr = rows.map((r) => Math.round(r.price_usd / r.area_total));
+      const avgPpsm = rows.length ? Math.round(ppsmArr.reduce((a, b) => a + b, 0) / rows.length) : 0;
+      const avgPrice = rows.length ? Math.round(rows.reduce((a, r) => a + r.price_usd, 0) / rows.length) : 0;
+      const dropped = rows.filter((r) => r.total_drop_usd < 0);
+      const avgDrop = dropped.length ? Math.round(dropped.reduce((a, r) => a + r.total_drop_usd, 0) / dropped.length) : 0;
+      const domArr = rows.map((r) => r.cdom_days);
+      const hotCount = rows.filter((r) => r.peer_discount_pct >= 10).length;
+
+      document.getElementById("kpiPpsm").textContent = rows.length ? `${fmtUsd(median(ppsmArr))}/м²` : "—";
+      document.getElementById("kpiAvgPrice").textContent = rows.length ? `средн. ${fmtUsd(avgPpsm)} · ${fmtCompactUsd(avgPrice)}` : "нет данных";
+      document.getElementById("kpiDrops").textContent = String(dropped.length);
+      document.getElementById("kpiDropsSub").textContent = dropped.length ? `средн. ${fmtSignedUsd(avgDrop)}` : "без снижений";
+      document.getElementById("kpiMeta").textContent = rows.length
+        ? `CDOM ${Math.round(median(domArr))}д · скидка ≥10%: ${hotCount} · из ${rows.length}`
+        : "0 объявлений";
+
+      // Mobile-first 2-line compact rows (~56px each, 100% width used)
+      const list = document.getElementById("dealsList");
+      const empty = document.getElementById("emptyState");
+      list.innerHTML = "";
+      empty.classList.toggle("hidden", rows.length > 0);
+
+      rows.forEach((l, idx) => {
+        const ppsm = Math.round(l.price_usd / l.area_total);
+        const floorWarn = l.floor === 1 || l.floor === l.total_floors;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "deal-row w-full text-left px-3.5 py-2.5 flex flex-col gap-1 cursor-pointer transition-colors";
+        btn.innerHTML = `
+          <div class="flex items-baseline justify-between gap-2">
+            <div class="min-w-0 truncate text-[13px]">
+              <span class="font-mono text-xs text-[var(--muted-foreground)] mr-1">${l.rooms}к</span>
+              <span class="font-medium text-[var(--foreground)]">${l.title}</span>
+            </div>
+            <div class="flex items-baseline gap-1.5 flex-shrink-0 num">
+              <span class="text-[13px] font-semibold text-[var(--foreground)]">${fmtUsd(l.price_usd)}</span>
+              <span class="text-xs font-medium" style="color:var(--success)">−${Math.round(l.peer_discount_pct)}%</span>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
+            <div class="min-w-0 truncate num">
+              ${l.microdistrict} · ${l.area_total}м² · <span style="${floorWarn ? "color:var(--warning)" : ""}">${l.floor}/${l.total_floors}</span> · м. ${l.metro_station} ${l.metro_walk_min}м
+            </div>
+            <div class="flex items-center gap-1.5 flex-shrink-0 num">
+              <span>${fmtUsd(ppsm)}/м²</span>
+              ${l.total_drop_usd < 0 ? `<span style="color:var(--success)">${fmtSignedUsd(l.total_drop_usd)}</span>` : ""}
+              <span>· ${l.cdom_days}д</span>
+              <span class="font-semibold" style="color:${l.deal_score >= 85 ? "var(--success)" : "var(--foreground)"}">${l.deal_score}</span>
+            </div>
+          </div>
+        `;
+        btn.addEventListener("click", () => openDrawer(l, idx));
+        list.appendChild(btn);
+      });
+    }
+
+    function openDrawer(l, idx) {
+      state.selectedAd = l;
+      document.getElementById("detailDrawer").setAttribute("data-open", "true");
+      document.getElementById("drawerId").textContent = `Kufar #${l.ad_id} · ${l.is_new_build ? "Новостройка" : "Вторичка"}`;
+
+      const ppsm = Math.round(l.price_usd / l.area_total);
+      const livingRatio = Math.round((l.area_living / l.area_total) * 100);
+
+      document.getElementById("drawerBody").innerHTML = `
+        <div class="h-32 rounded-lg overflow-hidden border border-[var(--border)]">
+          ${planSvg(idx)}
+        </div>
+
+        <div>
+          <h2 id="drawerTitle" class="text-base font-semibold tracking-tight">${l.rooms}-комн. · ${l.title}</h2>
+          <p class="text-xs text-[var(--muted-foreground)] mt-0.5">${l.district} район · ${l.microdistrict}${l.complex ? " · " + l.complex : ""}</p>
+        </div>
+
+        <div class="flex items-baseline justify-between py-3 border-y border-[var(--border)] num">
+          <div>
+            <div class="text-2xl font-semibold tracking-tight">${fmtUsd(l.price_usd)}</div>
+            <div class="text-xs text-[var(--muted-foreground)] mt-0.5">${fmtUsd(ppsm)}/м² · <span style="color:var(--success)">ниже рынка на ${l.peer_discount_pct}%</span></div>
+          </div>
+          <div class="text-right">
+            <div class="text-[11px] text-[var(--muted-foreground)]">Оценка</div>
+            <div class="text-lg font-semibold" style="color:${l.deal_score >= 85 ? "var(--success)" : "var(--foreground)"}">${l.deal_score}/100</div>
+          </div>
+        </div>
+
+        <dl class="divide-y divide-[var(--border)]">
+          <div class="py-2 flex justify-between"><dt class="text-[var(--muted-foreground)]">Площадь / СНБ</dt><dd class="num">${l.area_total} / ${l.area_snb} м²</dd></div>
+          <div class="py-2 flex justify-between"><dt class="text-[var(--muted-foreground)]">Жилая</dt><dd class="num">${l.area_living} м² (${livingRatio}%)</dd></div>
+          <div class="py-2 flex justify-between"><dt class="text-[var(--muted-foreground)]">Этаж</dt><dd class="num">${l.floor} из ${l.total_floors}</dd></div>
+          <div class="py-2 flex justify-between"><dt class="text-[var(--muted-foreground)]">Дом</dt><dd>${l.year_built} г. · ${l.house_type}</dd></div>
+          <div class="py-2 flex justify-between"><dt class="text-[var(--muted-foreground)]">Ремонт</dt><dd>${l.flat_repair}</dd></div>
+          <div class="py-2 flex justify-between"><dt class="text-[var(--muted-foreground)]">Метро</dt><dd>м. ${l.metro_station} · ${l.metro_walk_min} мин</dd></div>
+          <div class="py-2 flex justify-between"><dt class="text-[var(--muted-foreground)]">В продаже (CDOM)</dt><dd class="num">${l.cdom_days} дней</dd></div>
+        </dl>
+
+        <div class="space-y-1.5">
+          <div class="text-[11px] uppercase tracking-wider text-[var(--muted-foreground)]">История цены</div>
+          <div class="divide-y divide-[var(--border)] border-y border-[var(--border)] num">
+            ${l.history.map((h) => `
+              <div class="py-2 flex items-center justify-between">
+                <span class="text-[var(--muted-foreground)]">${h.date}</span>
+                <span class="font-medium">${fmtUsd(h.price)}</span>
+                <span style="color:${h.delta < 0 ? "var(--success)" : "var(--muted-foreground)"}">${h.delta < 0 ? fmtSignedUsd(h.delta) : "старт"}</span>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="text-[11px] uppercase tracking-wider text-[var(--muted-foreground)]">В кластере (${l.siblings.length})</div>
+          <div class="divide-y divide-[var(--border)] border-y border-[var(--border)]">
+            ${l.siblings.map((s) => `
+              <div class="py-2 flex items-center justify-between">
+                <span>${s.agency} <span class="text-[var(--muted-foreground)] font-mono">#${s.ad_id}</span></span>
+                <span class="num font-medium">${fmtUsd(s.price)}</span>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-[var(--border)] space-y-1">
+          <div class="text-[11px] uppercase tracking-wider text-[var(--muted-foreground)]">Краткий разбор</div>
+          <p class="text-xs leading-relaxed">${l.ai_note}</p>
+        </div>
+      `;
+    }
+
+    function closeDrawer() { document.getElementById("detailDrawer").setAttribute("data-open", "false"); state.selectedAd = null; }
+    function openFilters() { document.getElementById("filtersSheet").setAttribute("data-open", "true"); }
+    function closeFilters() { document.getElementById("filtersSheet").setAttribute("data-open", "false"); }
+
+    function resetAll() {
+      state.rooms = "all"; state.cond = "all"; state.district = "all";
+      state.minPrice = null; state.maxPrice = null;
+      state.minArea = null; state.maxArea = null;
+      state.minYear = null; state.maxMetro = 99; state.minDiscount = 0;
+      state.houseTypes.clear(); state.repairs.clear();
+      state.onlyDrops = false; state.notFirst = false; state.notLast = false;
+      syncControls();
+      render();
+    }
+
+    ["roomsControl", "condControl"].forEach((id) => {
+      const key = id === "roomsControl" ? "rooms" : "cond";
+      document.querySelectorAll(`#${id} [data-slot="segmented-control-item"]`).forEach((btn) => {
+        btn.addEventListener("click", () => { state[key] = btn.dataset.value; syncControls(); render(); });
+      });
+    });
+
+    document.getElementById("sortSelect").addEventListener("change", (e) => { state.sort = e.target.value; render(); });
+    document.getElementById("districtSelect").addEventListener("change", (e) => { state.district = e.target.value; render(); });
+
+    document.getElementById("openFiltersBtn").addEventListener("click", openFilters);
+    document.getElementById("closeFiltersBtn").addEventListener("click", closeFilters);
+    document.getElementById("applyFiltersBtn").addEventListener("click", closeFilters);
+    document.getElementById("filtersBackdrop").addEventListener("click", closeFilters);
+
+    const numOrNull = (v) => (v.trim() === "" ? null : Number(v));
+    [
+      ["minPriceInput", "minPrice"],
+      ["maxPriceInput", "maxPrice"],
+      ["minAreaInput", "minArea"],
+      ["maxAreaInput", "maxArea"],
+      ["minYearInput", "minYear"]
+    ].forEach(([id, key]) => {
+      document.getElementById(id).addEventListener("input", (e) => { state[key] = numOrNull(e.target.value); render(); });
+    });
+
+    document.getElementById("maxMetroSelect").addEventListener("change", (e) => { state.maxMetro = Number(e.target.value); render(); });
+    document.getElementById("minDiscountSelect").addEventListener("change", (e) => { state.minDiscount = Number(e.target.value); render(); });
+
+    document.querySelectorAll("#houseTypeGroup [data-slot='toggle-item']").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const v = btn.dataset.value;
+        state.houseTypes.has(v) ? state.houseTypes.delete(v) : state.houseTypes.add(v);
+        syncControls();
+        render();
+      });
+    });
+    document.querySelectorAll("#repairGroup [data-slot='toggle-item']").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const v = btn.dataset.value;
+        state.repairs.has(v) ? state.repairs.delete(v) : state.repairs.add(v);
+        syncControls();
+        render();
+      });
+    });
+
+    [
+      ["onlyDropsSwitch", "onlyDrops"],
+      ["notFirstSwitch", "notFirst"],
+      ["notLastSwitch", "notLast"]
+    ].forEach(([id, key]) => {
+      document.getElementById(id).addEventListener("click", () => { state[key] = !state[key]; syncControls(); render(); });
+    });
+
+    document.getElementById("resetPopupBtn").addEventListener("click", resetAll);
+    document.getElementById("emptyResetBtn").addEventListener("click", resetAll);
+
+    document.getElementById("closeDrawerBtn").addEventListener("click", closeDrawer);
+    document.getElementById("drawerBackdrop").addEventListener("click", closeDrawer);
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        if (state.selectedAd) closeDrawer();
+        else closeFilters();
+      }
+    });
+
+    syncControls();
+    render();
+  </script>
+</body>
+</html>

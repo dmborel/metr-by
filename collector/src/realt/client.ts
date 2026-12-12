@@ -1,0 +1,272 @@
+import { createHash } from "node:crypto";
+import {
+  extractRealtBootstrapFromHtml,
+  parseRealtAd,
+  type RealtBootstrapLookups,
+} from "@metr-by/shared";
+import type { RawFetchedAd } from "../kufar/client.js";
+
+export const REALT_BASE_URL = "https://realt.by";
+export const REALT_FLATS_URL = "https://realt.by/sale/flats/";
+export const REALT_GRAPHQL_URL = "https://realt.by/bff/graphql";
+export const REALT_MINSK_TOWN_UUID = "4cb07174-7b00-11eb-8943-0cc47adabd66";
+export const REALT_FLATS_CATEGORY = 5;
+
+const DEFAULT_PAGE_SIZE = 100;
+const BASE_DELAY_MS = 1000;
+const JITTER_MS = 350;
+const MAX_RETRIES = 3;
+
+export const REALT_HEADERS: Record<string, string> = {
+  "User-Agent":
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  Accept: "application/json, text/plain, */*",
+  "Accept-Language": "ru-BY,ru;q=0.9,en;q=0.8",
+  "Accept-Encoding": "gzip, deflate, br",
+  Origin: REALT_BASE_URL,
+  Referer: REALT_FLATS_URL,
+};
+
+const SEARCH_OBJECTS_QUERY = `query searchObjects($data: GetObjectsByAddressInput!) {
+  searchObjects(data: $data) {
+    body {
+      results {
+        uuid
+        code
+        price
+        priceCurrency
+        pricePerM2
+        rooms
+        areaTotal
+        areaLiving
+        areaKitchen
+        storey
+        storeys
+        buildingYear
+        availableYear
+        address
+        streetName
+        houseNumber
+        stateDistrictName
+        townDistrictUuid
+        location
+        metroStationName
+        metroTime
+        houseType
+        wallMaterial
+        repairState
+        balconyType
+        objectType
+        agencyName
+        agencyUuid
+        companyName
+        contactName
+        userUuid
+        headline
+        title
+        description
+        images
+        createdAt
+        updatedAt
+        priceChangeDirection
+        priceChangeDate
+      }
+      pagination {
+        page
+        pageSize
+        totalCount
+      }
+    }
+  }
+}`;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function jitteredDelayMs(): number {
+  return BASE_DELAY_MS + Math.floor(Math.random() * JITTER_MS);
+}
+
+export function computeRealtStableHash(rawObj: Record<string, unknown>): string {
+  const volatileKeys = new Set(["updatedAt", "customSorting", "isFavorite"]);
+  const filtered: Record<string, unknown> = {};
+  for (const key of Object.keys(rawObj).sort()) {
+    if (volatileKeys.has(key)) continue;
+    filtered[key] = rawObj[key];
+  }
+  return createHash("sha256").update(JSON.stringify(filtered)).digest("hex").slice(0, 24);
+}
+
+export async function bootstrapRealtLookups(): Promise<RealtBootstrapLookups> {
+  const res = await fetch(REALT_FLATS_URL, {
+    method: "GET",
+    headers: {
+      "User-Agent": REALT_HEADERS["User-Agent"]!,
+      Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "Accept-Language": REALT_HEADERS["Accept-Language"]!,
+      "Accept-Encoding": "gzip, deflate, br",
+    },
+  });
+
+  if (!res.ok) {
+    throw new Error(`Realt.by bootstrap GET failed with HTTP ${res.status}`);
+  }
+
+  const html = await res.text();
+  return extractRealtBootstrapFromHtml(html, new Date().toISOString());
+}
+
+export interface RealtSweepResult {
+  readonly ok: boolean;
+  readonly lookups: RealtBootstrapLookups;
+  readonly pagesFetched: number;
+  readonly totalReported: number;
+  readonly adsRawCount: number;
+  readonly adsSkipped: number;
+  readonly items: RawFetchedAd[];
+  readonly error?: string;
+}
+
+async function fetchRealtGraphqlPage(page: number, pageSize: number): Promise<{
+  results: unknown[];
+  totalCount: number;
+}> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+    try {
+      const res = await fetch(REALT_GRAPHQL_URL, {
+        method: "POST",
+        headers: {
+          ...REALT_HEADERS,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          operationName: "searchObjects",
+          variables: {
+            data: {
+              where: {
+                category: REALT_FLATS_CATEGORY,
+                addressV2: [{ townUuid: REALT_MINSK_TOWN_UUID }],
+              },
+              pagination: { page, pageSize },
+            },
+          },
+          query: SEARCH_OBJECTS_QUERY,
+        }),
+      });
+
+      if (res.status === 403) {
+        throw new Error("Realt.by returned HTTP 403 (WAF/ASN block); stopping politely");
+      }
+
+      if (res.status === 429 || res.status >= 500) {
+        const backoff = 1500 * attempt + Math.floor(Math.random() * 500);
+        await sleep(backoff);
+        continue;
+      }
+
+      if (!res.ok) {
+        throw new Error(`Realt.by GraphQL HTTP ${res.status}`);
+      }
+
+      const json = (await res.json()) as {
+        data?: {
+          searchObjects?: {
+            body?: {
+              results?: unknown[];
+              pagination?: { totalCount?: number };
+            };
+          };
+        };
+        errors?: Array<{ message?: string }>;
+      };
+
+      if (json.errors && json.errors.length > 0) {
+        throw new Error(`Realt.by GraphQL error: ${json.errors[0]?.message ?? "unknown"}`);
+      }
+
+      const body = json.data?.searchObjects?.body;
+      return {
+        results: Array.isArray(body?.results) ? body.results : [],
+        totalCount: Number(body?.pagination?.totalCount ?? 0),
+      };
+    } catch (err) {
+      lastError = err;
+      if (err instanceof Error && err.message.includes("HTTP 403")) {
+        throw err;
+      }
+      if (attempt < MAX_RETRIES) {
+        await sleep(1200 * attempt);
+      }
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
+export async function sweepRealtMinsk(options?: {
+  limitPages?: number | null;
+  pageSize?: number;
+}): Promise<RealtSweepResult> {
+  const lookups = await bootstrapRealtLookups();
+  const pageSize = options?.pageSize ?? DEFAULT_PAGE_SIZE;
+  const maxPages = options?.limitPages ?? 200;
+
+  const items: RawFetchedAd[] = [];
+  const seenIds = new Set<string>();
+  let pagesFetched = 0;
+  let totalReported = 0;
+  let adsRawCount = 0;
+  let adsSkipped = 0;
+
+  try {
+    for (let page = 1; page <= maxPages; page++) {
+      await sleep(jitteredDelayMs());
+      const { results, totalCount } = await fetchRealtGraphqlPage(page, pageSize);
+      pagesFetched++;
+      if (totalCount > 0) totalReported = totalCount;
+      adsRawCount += results.length;
+
+      for (const rawObj of results) {
+        const hash =
+          rawObj && typeof rawObj === "object"
+            ? computeRealtStableHash(rawObj as Record<string, unknown>)
+            : "invalid";
+        const parsed = parseRealtAd(rawObj, lookups, hash);
+        if (!parsed.ok) {
+          adsSkipped++;
+          continue;
+        }
+        if (seenIds.has(parsed.listing.ad_id)) continue;
+        seenIds.add(parsed.listing.ad_id);
+        items.push({ listing: parsed.listing, rawPayload: rawObj });
+      }
+
+      const totalPages = totalReported > 0 ? Math.ceil(totalReported / pageSize) : page;
+      if (results.length < pageSize || page >= totalPages) {
+        break;
+      }
+    }
+
+    return {
+      ok: true,
+      lookups,
+      pagesFetched,
+      totalReported,
+      adsRawCount,
+      adsSkipped,
+      items,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      lookups,
+      pagesFetched,
+      totalReported,
+      adsRawCount,
+      adsSkipped,
+      items,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}

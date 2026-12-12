@@ -1,0 +1,17 @@
+name = "metr-by-worker"
+main = "src/index.ts"
+compatibility_date = "2025-02-01"
+
+[vars]
+INTERNAL_INGEST_TOKEN = "local-dev-token"
+
+[assets]
+directory = "../web/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "metr-by-db"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"

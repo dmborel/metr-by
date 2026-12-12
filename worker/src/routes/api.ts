@@ -1,0 +1,83 @@
+import { AllSnapshotKeySchema } from "@metr-by/shared";
+import { jsonResponse, type WorkerEnv } from "../env.js";
+
+const SNAPSHOT_CACHE_CONTROL = "public, max-age=21600";
+
+async function decodeSnapshotBody(raw: string): Promise<string> {
+  if (!raw.startsWith("gz:")) {
+    return raw;
+  }
+  const binary = atob(raw.slice(3));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return await new Response(stream).text();
+}
+
+export async function handleGetSnapshot(key: string, env: WorkerEnv): Promise<Response> {
+  const parsedKey = AllSnapshotKeySchema.safeParse(key);
+  if (!parsedKey.success) {
+    return jsonResponse({ error: "invalid_snapshot_key" }, 400);
+  }
+
+  const row = await env.DB.prepare(`SELECT body, updated_at FROM snapshots WHERE key = ?`)
+    .bind(parsedKey.data)
+    .first<{ body: string; updated_at: string }>();
+
+  if (!row) {
+    return jsonResponse({ error: "snapshot_not_found" }, 404);
+  }
+
+  const jsonBody = await decodeSnapshotBody(row.body);
+
+  return new Response(jsonBody, {
+    status: 200,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": SNAPSHOT_CACHE_CONTROL,
+      "X-Snapshot-Updated-At": row.updated_at,
+    },
+  });
+}
+
+export async function handleGetListing(adId: string, env: WorkerEnv): Promise<Response> {
+  const listing = await env.DB.prepare(`SELECT * FROM listings WHERE ad_id = ?`)
+    .bind(adId)
+    .first<Record<string, unknown>>();
+
+  if (!listing) {
+    return jsonResponse({ error: "listing_not_found" }, 404);
+  }
+
+  const clusterId = String(listing.cluster_id ?? "");
+
+  const [historyRes, siblingsRes, verdict] = await Promise.all([
+    env.DB.prepare(
+      `SELECT observed_at, prev_price_usd, new_price_usd, delta_usd, delta_pct, is_alert_worthy
+       FROM listing_price_history
+       WHERE ad_id = ?
+       ORDER BY observed_at DESC
+       LIMIT 50`,
+    )
+      .bind(adId)
+      .all(),
+    env.DB.prepare(
+      `SELECT ad_id, source, ad_link, price_usd, status, company_ad, first_seen_at, last_seen_at
+       FROM listings
+       WHERE cluster_id = ? AND ad_id != ?
+       ORDER BY price_usd ASC`,
+    )
+      .bind(clusterId, adId)
+      .all(),
+    env.DB.prepare(`SELECT * FROM ai_verdicts WHERE ad_id = ?`).bind(adId).first(),
+  ]);
+
+  return jsonResponse({
+    listing,
+    price_history: historyRes.results,
+    cluster_siblings: siblingsRes.results,
+    ai_verdict: verdict ?? null,
+  });
+}

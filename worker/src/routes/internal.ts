@@ -1,0 +1,67 @@
+import { IngestChunkRequestSchema, type InternalStateResponse } from "@metr-by/shared";
+import { ingestChunk } from "../db/ingest.js";
+import { jsonResponse, type WorkerEnv } from "../env.js";
+
+export async function handleGetInternalState(env: WorkerEnv): Promise<Response> {
+  const listingsRes = await env.DB.prepare(
+    `SELECT ad_id, source, price_usd, first_price_usd, payload_hash, cluster_id, first_seen_at, consecutive_misses
+     FROM listings
+     WHERE status = 'active'`,
+  ).all<{
+    ad_id: string;
+    source: "kufar" | "realt";
+    price_usd: number | null;
+    first_price_usd: number | null;
+    payload_hash: string;
+    cluster_id: string;
+    first_seen_at: string;
+    consecutive_misses: number;
+  }>();
+
+  const rentRes = await env.DB.prepare(
+    `SELECT district, rooms, median_rent_usd, median_rent_per_m2, sample_size, updated_at
+     FROM rent_benchmarks`,
+  ).all<{
+    district: string;
+    rooms: number;
+    median_rent_usd: number;
+    median_rent_per_m2: number;
+    sample_size: number;
+    updated_at: string;
+  }>();
+
+  const body: InternalStateResponse = {
+    generated_at: new Date().toISOString(),
+    active_count: listingsRes.results.length,
+    listings: listingsRes.results,
+    rent_benchmarks: rentRes.results,
+  };
+
+  return jsonResponse(body, 200);
+}
+
+export async function handlePostInternalIngest(
+  request: Request,
+  env: WorkerEnv,
+): Promise<Response> {
+  let raw: unknown;
+  try {
+    raw = await request.json();
+  } catch {
+    return jsonResponse({ error: "invalid_json" }, 400);
+  }
+
+  const parsed = IngestChunkRequestSchema.safeParse(raw);
+  if (!parsed.success) {
+    return jsonResponse(
+      {
+        error: "validation_failed",
+        issues: parsed.error.issues.slice(0, 10),
+      },
+      400,
+    );
+  }
+
+  const result = await ingestChunk(env.DB, parsed.data);
+  return jsonResponse(result, 200);
+}

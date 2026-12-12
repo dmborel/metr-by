@@ -12,12 +12,12 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present",
-    "dev:worker": "npm run dev --workspace=worker",
-    "dev:web": "npm run dev --workspace=web",
-    "collect": "npm run collect --workspace=collector --"
+    "build": "npm run build --workspace=@metr-by/shared && npm run build --workspace=@metr-by/collector && npm run build --workspace=@metr-by/worker && npm run build --workspace=@metr-by/web",
+    "typecheck": "npm run build --workspace=@metr-by/shared && npm run typecheck --workspaces --if-present",
+    "test": "npm run build --workspace=@metr-by/shared && npm run test --workspaces --if-present",
+    "dev:worker": "npm run dev --workspace=@metr-by/worker",
+    "dev:web": "npm run dev --workspace=@metr-by/web",
+    "collect": "npm run collect --workspace=@metr-by/collector --"
   },
   "devDependencies": {
     "@types/node": "22.13.10",

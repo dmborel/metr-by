@@ -1,0 +1,371 @@
+import { useEffect, useState } from "react";
+import { kufarThumbUrl, type SnapshotRow } from "@metr-by/shared";
+import {
+  Drawer,
+  DrawerBackdrop,
+  DrawerClose,
+  DrawerContent,
+  DrawerTitle,
+} from "@ui-sdk/react/drawer";
+import { fetchListingDetail, type ListingDetailRecord } from "../api/client.js";
+import { fmtSignedUsd, fmtUsd } from "../state/filters.js";
+
+interface ListingDrawerProps {
+  readonly selectedAdId: string | null;
+  readonly selectedRow: SnapshotRow | null;
+  readonly onClose: () => void;
+  readonly fetcher?: typeof fetch;
+}
+
+function parseImagePaths(json: string): string[] {
+  try {
+    const parsed = JSON.parse(json);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function formatShortDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  return d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
+}
+
+export function ListingDrawer({
+  selectedAdId,
+  selectedRow,
+  onClose,
+  fetcher,
+}: ListingDrawerProps) {
+  const [detail, setDetail] = useState<ListingDetailRecord | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [failedImages, setFailedImages] = useState<ReadonlySet<string>>(new Set());
+
+  const activeAdId = selectedAdId ?? selectedRow?.ad_id ?? null;
+
+  useEffect(() => {
+    if (!activeAdId) {
+      setDetail(null);
+      setError(null);
+      setLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    setDetail(null);
+    setFailedImages(new Set());
+
+    fetchListingDetail(activeAdId, fetcher)
+      .then((res) => {
+        if (!cancelled) {
+          setDetail(res);
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setError("Объявление не найдено в базе.");
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeAdId, fetcher]);
+
+  const listing = detail?.listing;
+  const photos = listing
+    ? parseImagePaths(listing.image_paths_json).filter((p) => !failedImages.has(p))
+    : [];
+
+  const title =
+    listing?.address ||
+    selectedRow?.address ||
+    listing?.subject ||
+    (activeAdId ? `Квартира #${activeAdId}` : "");
+
+  const ppsm =
+    selectedRow?.ppsm ??
+    (listing?.price_usd != null && listing.area_total > 0
+      ? Math.round(listing.price_usd / listing.area_total)
+      : null);
+
+  const cdomDays =
+    selectedRow?.cdom_days ??
+    (listing?.first_seen_at
+      ? Math.max(
+          0,
+          Math.floor((Date.now() - new Date(listing.first_seen_at).getTime()) / 86_400_000),
+        )
+      : 0);
+
+  const isNewBuild = selectedRow ? selectedRow.is_new_build : listing?.is_new_build === 1;
+  const isBusinessApartment =
+    selectedRow?.is_business_apartment === true || listing?.is_business_apartment === 1;
+  const source =
+    listing?.source ??
+    selectedRow?.source ??
+    (activeAdId?.startsWith("realt:") ? "realt" : "kufar");
+  const portalName = source === "realt" ? "Realt.by" : "Kufar";
+  const displayAdId = activeAdId?.replace(/^realt:/i, "") ?? "";
+
+  const livingRatio =
+    listing && listing.area_living && listing.area_total > 0
+      ? Math.round((listing.area_living / listing.area_total) * 100)
+      : null;
+
+  return (
+    <Drawer
+      open={activeAdId !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DrawerBackdrop />
+      <DrawerContent>
+        <div className="sheet-grip" aria-hidden="true" />
+        <div className="sheet-header">
+          <DrawerTitle className="sheet-title mono">
+            {activeAdId
+              ? `${portalName} #${displayAdId} · ${isNewBuild ? "Новостройка" : "Вторичка"}${
+                  listing?.status === "inactive" ? " · Снято с публикации" : ""
+                }`
+              : "Квартира"}
+          </DrawerTitle>
+          <DrawerClose className="icon-close-btn" aria-label="Закрыть карточку">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
+          </DrawerClose>
+        </div>
+
+        {activeAdId && (
+          <div className="sheet-body">
+            {loading && <div className="photo-placeholder">Загрузка данных…</div>}
+            {error && <div className="photo-placeholder">{error}</div>}
+
+            {!loading && listing && (
+              <>
+                {photos.length > 0 ? (
+                  <div className="photo-strip" aria-label="Фотографии квартиры">
+                    {photos.slice(0, 6).map((path) => (
+                      <img
+                        key={path}
+                        src={kufarThumbUrl(path)}
+                        alt={title}
+                        loading="lazy"
+                        className="photo-thumb"
+                        onError={() =>
+                          setFailedImages((prev) => new Set([...prev, path]))
+                        }
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="photo-placeholder">Нет доступных фото</div>
+                )}
+
+                <div>
+                  {isBusinessApartment && (
+                    <div style={{ marginBottom: 6 }}>
+                      <span className="badge-biz-apt">Бизнес-апартаменты</span>
+                    </div>
+                  )}
+                  <div style={{ fontSize: 15, fontWeight: 600 }}>
+                    {listing.rooms}-комн. · {title}
+                  </div>
+                  <div className="text-muted" style={{ marginTop: 2 }}>
+                    {[listing.district, listing.microdistrict, listing.apartment_complex]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </div>
+                </div>
+
+                <div className="detail-price-bar num">
+                  <div>
+                    <div className="detail-price-main">
+                      {listing.price_usd !== null ? fmtUsd(listing.price_usd) : "Договорная"}
+                    </div>
+                    <div className="text-muted">
+                      {ppsm !== null ? `${fmtUsd(ppsm)}/м²` : "—"}
+                      {listing.peer_discount_pct !== null && listing.peer_discount_pct > 0 && (
+                        <span className="text-success">
+                          {" "}
+                          · ниже рынка на {listing.peer_discount_pct}%
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div style={{ textAlign: "right" }}>
+                    <div className="text-muted">Оценка</div>
+                    <div
+                      className="deal-score"
+                      data-hot={listing.deal_score >= 85 ? "true" : undefined}
+                      style={{ fontSize: 17 }}
+                    >
+                      {listing.deal_score}/100
+                    </div>
+                  </div>
+                </div>
+
+                <dl className="spec-ledger">
+                  <div className="spec-row">
+                    <dt>Площадь / СНБ</dt>
+                    <dd className="num">
+                      {listing.area_total}
+                      {listing.area_snb ? ` / ${listing.area_snb}` : ""} м²
+                    </dd>
+                  </div>
+                  {listing.area_living !== null && (
+                    <div className="spec-row">
+                      <dt>Жилая</dt>
+                      <dd className="num">
+                        {listing.area_living} м²{livingRatio !== null ? ` (${livingRatio}%)` : ""}
+                      </dd>
+                    </div>
+                  )}
+                  <div className="spec-row">
+                    <dt>Этаж</dt>
+                    <dd className="num">
+                      {listing.floor !== null
+                        ? listing.total_floors !== null
+                          ? `${listing.floor} из ${listing.total_floors}`
+                          : `${listing.floor}`
+                        : "—"}
+                    </dd>
+                  </div>
+                  <div className="spec-row">
+                    <dt>Дом</dt>
+                    <dd>
+                      {[
+                        listing.year_built ? `${listing.year_built} г.` : null,
+                        listing.house_type,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || "—"}
+                    </dd>
+                  </div>
+                  {listing.flat_repair && (
+                    <div className="spec-row">
+                      <dt>Ремонт</dt>
+                      <dd>{listing.flat_repair}</dd>
+                    </div>
+                  )}
+                  {listing.metro_station && (
+                    <div className="spec-row">
+                      <dt>Метро</dt>
+                      <dd className="num">
+                        м. {listing.metro_station}
+                        {listing.metro_walk_min !== null ? ` · ${listing.metro_walk_min} мин` : ""}
+                      </dd>
+                    </div>
+                  )}
+                  <div className="spec-row">
+                    <dt>В продаже (CDOM)</dt>
+                    <dd className="num">{cdomDays} дн.</dd>
+                  </div>
+                </dl>
+
+                {detail.price_history.length > 0 && (() => {
+                  const oldestEvent = detail.price_history[detail.price_history.length - 1];
+                  const startPrice =
+                    listing.first_price_usd ?? oldestEvent?.prev_price_usd ?? null;
+                  return (
+                    <div className="detail-section">
+                      <div className="field-label">История цены</div>
+                      <div className="detail-list num">
+                        {detail.price_history.map((h) => (
+                          <div
+                            key={`${h.observed_at}-${h.new_price_usd}`}
+                            className="detail-list-row"
+                          >
+                            <span className="text-muted">{formatShortDate(h.observed_at)}</span>
+                            <span>{fmtUsd(h.new_price_usd)}</span>
+                            <span className={h.delta_usd < 0 ? "text-success" : "text-muted"}>
+                              {fmtSignedUsd(h.delta_usd)}
+                            </span>
+                          </div>
+                        ))}
+                        {startPrice !== null && (
+                          <div className="detail-list-row">
+                            <span className="text-muted">
+                              {formatShortDate(listing.first_seen_at)}
+                            </span>
+                            <span>{fmtUsd(startPrice)}</span>
+                            <span className="text-muted">старт</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {detail.cluster_siblings.length > 0 && (
+                  <div className="detail-section">
+                    <div className="field-label">
+                      Другие объявления этой квартиры ({detail.cluster_siblings.length})
+                    </div>
+                    <div className="detail-list">
+                      {detail.cluster_siblings.map((s) => {
+                        const sibPortal =
+                          (s.source ?? (s.ad_id.startsWith("realt:") ? "realt" : "kufar")) === "realt"
+                            ? "Realt.by"
+                            : "Kufar";
+                        const sibDisplayId = s.ad_id.replace(/^realt:/i, "");
+                        return (
+                          <div key={s.ad_id} className="detail-list-row">
+                            <a
+                              href={s.ad_link}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="link-btn mono"
+                            >
+                              {sibPortal} #{sibDisplayId}
+                            </a>
+                            <span className="num">
+                              {s.price_usd !== null ? fmtUsd(s.price_usd) : "Договорная"}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {detail.ai_verdict && (
+                  <div className="detail-section">
+                    <div className="field-label">Краткий разбор ИИ</div>
+                    <p style={{ margin: 0, lineHeight: 1.5 }}>{detail.ai_verdict.summary}</p>
+                  </div>
+                )}
+
+                <a
+                  href={listing.ad_link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="ext-link"
+                >
+                  Открыть на {portalName}
+                </a>
+              </>
+            )}
+          </div>
+        )}
+      </DrawerContent>
+    </Drawer>
+  );
+}

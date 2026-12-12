@@ -1,0 +1,35 @@
+@import "@ui-sdk/core/layer.css";
+
+:root {
+  color-scheme: light dark;
+  --bg: #fafafa;
+  --card: #ffffff;
+  --surface: #f1f2f4;
+  --border: #d9dce1;
+  --border-strong: #9ca3af;
+  --fg: #111318;
+  --muted: #525866;
+  --success: #0d7a49;
+  --warning: #b45309;
+  --backdrop: rgba(17, 19, 24, 0.48);
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 16px;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e1013;
+    --card: #15181d;
+    --surface: #1e222a;
+    --border: #2c313c;
+    --border-strong: #6b7280;
+    --fg: #f3f4f6;
+    --muted: #9aa1ae;
+    --success: #34d399;
+    --warning: #fbbf24;
+    --backdrop: rgba(0, 0, 0, 0.65);
+  }
+}
