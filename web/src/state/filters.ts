@@ -126,6 +126,40 @@ function dropRatio(row: SnapshotRow): number {
   return initialPrice > 0 ? row.total_drop_usd / initialPrice : 0;
 }
 
+export function canonicalizeWallType(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const s = raw.trim().toLowerCase();
+  if (!s) return null;
+  if (s.includes("каркасно-блоч") || s.includes("каркас-блок")) return "Каркасно-блочный";
+  if (s.includes("панел")) return "Панельный";
+  if (s.includes("монолит")) return "Монолитный";
+  if (s.includes("кирпич")) return "Кирпичный";
+  if (s.includes("блок") || s.includes("силикат")) return "Блочный";
+  if (s.includes("каркас")) return "Каркасный";
+  return raw.trim();
+}
+
+export function canonicalizeRepairType(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const s = raw.trim().toLowerCase();
+  if (!s) return null;
+  if (s.includes("без отделк")) return "Без отделки";
+  if (s.includes("строительн") || s.includes("стройотделк")) return "Строительная отделка";
+  if (
+    s.includes("требуется ремонт") ||
+    s.includes("под ремонт") ||
+    s.includes("плох") ||
+    s.includes("аварийн") ||
+    s.includes("удовлетвор")
+  ) {
+    return "Требуется ремонт";
+  }
+  if (s.includes("косметич") || s.includes("нормальн")) return "Косметический";
+  if (s.includes("евро") || s.includes("хорош")) return "Евро";
+  if (s.includes("дизайнер") || s.includes("отличн")) return "Дизайнерский";
+  return raw.trim();
+}
+
 export function filterRows(
   rows: readonly SnapshotRow[],
   state: FilterState,
@@ -160,8 +194,14 @@ export function filterRows(
     if (state.minYear !== null && (l.year_built === null || l.year_built < state.minYear)) return false;
     if (state.maxMetro < 99 && (l.metro_walk_min === null || l.metro_walk_min > state.maxMetro)) return false;
     if (state.minDiscount > 0 && (l.peer_discount_pct === null || l.peer_discount_pct < state.minDiscount)) return false;
-    if (wallSet && (!l.house_type || !wallSet.has(l.house_type))) return false;
-    if (repairSet && (!l.flat_repair || !repairSet.has(l.flat_repair))) return false;
+    if (wallSet) {
+      const canonicalWall = canonicalizeWallType(l.house_type);
+      if (!canonicalWall || !wallSet.has(canonicalWall)) return false;
+    }
+    if (repairSet) {
+      const canonicalRepair = canonicalizeRepairType(l.flat_repair);
+      if (!canonicalRepair || !repairSet.has(canonicalRepair)) return false;
+    }
     if (state.onlyDrops && l.total_drop_usd >= 0) return false;
     if (state.notFirst && l.floor !== null && l.floor <= 1) return false;
     if (state.notLast && l.floor !== null && l.total_floors !== null && l.floor >= l.total_floors) return false;

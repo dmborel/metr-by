@@ -1,5 +1,5 @@
 import { jsonResponse, timingSafeEquals, type WorkerEnv } from "./env.js";
-import { handleGetListing, handleGetSnapshot } from "./routes/api.js";
+import { handleGetListing, handleGetSnapshot, handleProxyImage } from "./routes/api.js";
 import { handleGeocode } from "./routes/geocode.js";
 import { handleGetInternalState, handlePostInternalIngest } from "./routes/internal.js";
 import {
@@ -64,6 +64,11 @@ export async function handleRequest(request: Request, env: WorkerEnv): Promise<R
   if (pathname === "/api/geocode" && request.method === "GET") {
     const q = url.searchParams.get("q") ?? "";
     return handleGeocode(q);
+  }
+
+  if (pathname === "/api/img" && request.method === "GET") {
+    const u = url.searchParams.get("u") ?? "";
+    return handleProxyImage(u);
   }
 
   if (env.ASSETS && (request.method === "GET" || request.method === "HEAD")) {

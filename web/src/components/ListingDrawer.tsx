@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import {
-  kufarThumbUrl,
   matchesWatchedAddress,
   type CreateWatchlistRequest,
   type SnapshotRow,
@@ -13,7 +12,7 @@ import {
   DrawerContent,
   DrawerTitle,
 } from "@ui-sdk/react/drawer";
-import { fetchListingDetail, type ListingDetailRecord } from "../api/client.js";
+import { fetchListingDetail, listingThumbUrl, type ListingDetailRecord } from "../api/client.js";
 import { fmtSignedUsd, fmtUsd } from "../state/filters.js";
 
 interface ListingDrawerProps {
@@ -214,7 +213,7 @@ export function ListingDrawer({
                     {photos.slice(0, 6).map((path) => (
                       <img
                         key={path}
-                        src={kufarThumbUrl(path)}
+                        src={listingThumbUrl(path)}
                         alt={title}
                         loading="eager"
                         referrerPolicy="no-referrer"

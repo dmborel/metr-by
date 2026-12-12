@@ -1,11 +1,21 @@
 import {
   decodeColumnarSnapshot,
+  kufarThumbUrl,
   type ColumnarSnapshot,
   type GeocodeResponse,
   type ListingSource,
   type SnapshotKey,
   type SnapshotRow,
 } from "@metr-by/shared";
+
+const REALT_IMAGE_HOST_RE = /^https:\/\/(?:cdn\.|static\.)?realt\.by\//i;
+
+export function listingThumbUrl(imagePath: string): string {
+  if (REALT_IMAGE_HOST_RE.test(imagePath)) {
+    return `/api/img?u=${encodeURIComponent(imagePath)}`;
+  }
+  return kufarThumbUrl(imagePath);
+}
 
 export interface ListingDetailRecord {
   readonly listing: {

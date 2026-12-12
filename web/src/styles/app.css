@@ -570,12 +570,18 @@ input:focus-visible {
 
 .sheet-body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 16px;
   display: flex;
   flex-direction: column;
   gap: 16px;
   font-size: 12px;
+}
+
+.sheet-body > * {
+  flex-shrink: 0;
 }
 
 .sheet-footer {

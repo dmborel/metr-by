@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { kufarThumbUrl, type SnapshotRow } from "@metr-by/shared";
+import type { SnapshotRow } from "@metr-by/shared";
+import { listingThumbUrl } from "../api/client.js";
 import { fmtSignedUsd, fmtUsd, type DisplaySnapshotRow } from "../state/filters.js";
 
 interface DealListProps {
@@ -62,7 +63,7 @@ export function DealList({
           >
             {thumbPath ? (
               <img
-                src={kufarThumbUrl(thumbPath)}
+                src={listingThumbUrl(thumbPath)}
                 alt=""
                 width={52}
                 height={40}

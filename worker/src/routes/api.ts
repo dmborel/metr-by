@@ -2,6 +2,48 @@ import { AllSnapshotKeySchema } from "@metr-by/shared";
 import { jsonResponse, type WorkerEnv } from "../env.js";
 
 const SNAPSHOT_CACHE_CONTROL = "public, max-age=21600";
+const IMAGE_PROXY_CACHE_CONTROL = "public, max-age=604800";
+const ALLOWED_IMAGE_HOSTS = new Set(["cdn.realt.by", "static.realt.by", "realt.by"]);
+
+export async function handleProxyImage(rawUrl: string): Promise<Response> {
+  let target: URL;
+  try {
+    target = new URL(rawUrl);
+  } catch {
+    return jsonResponse({ error: "invalid_url" }, 400);
+  }
+
+  if (target.protocol !== "https:" || !ALLOWED_IMAGE_HOSTS.has(target.hostname.toLowerCase())) {
+    return jsonResponse({ error: "forbidden_host" }, 403);
+  }
+
+  const upstream = await fetch(target.toString(), {
+    headers: {
+      "User-Agent":
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+      Referer: "https://realt.by/",
+      Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+    },
+    redirect: "follow",
+  });
+
+  if (!upstream.ok || !upstream.body) {
+    return new Response(null, { status: upstream.status === 404 ? 404 : 502 });
+  }
+
+  const contentType = upstream.headers.get("Content-Type") ?? "image/jpeg";
+  if (!contentType.toLowerCase().startsWith("image/")) {
+    return new Response(null, { status: 502 });
+  }
+
+  return new Response(upstream.body, {
+    status: 200,
+    headers: {
+      "Content-Type": contentType,
+      "Cache-Control": IMAGE_PROXY_CACHE_CONTROL,
+    },
+  });
+}
 
 function decodeBase64Bytes(b64: string): Uint8Array {
   const binary = atob(b64);
