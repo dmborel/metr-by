@@ -11,6 +11,12 @@ const INGEST_LISTING_CHUNK_SIZE = 150;
 const INGEST_CLUSTER_CHUNK_SIZE = 500;
 const INGEST_PRICE_EVENT_CHUNK_SIZE = 500;
 const SNAPSHOT_GZIP_THRESHOLD_BYTES = 1_000_000;
+const MAX_HTTP_RETRIES = 3;
+const RETRY_BASE_DELAY_MS = 500;
+
+async function sleep(ms: number): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 export class WorkerClient {
   constructor(
@@ -25,8 +31,28 @@ export class WorkerClient {
     };
   }
 
+  private async fetchWithRetry(url: string, init: RequestInit): Promise<Response> {
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= MAX_HTTP_RETRIES; attempt++) {
+      try {
+        const res = await fetch(url, init);
+        if (res.status < 500 || attempt === MAX_HTTP_RETRIES) {
+          return res;
+        }
+        lastError = new Error(`HTTP ${res.status}`);
+      } catch (err) {
+        lastError = err;
+        if (attempt === MAX_HTTP_RETRIES) {
+          throw err;
+        }
+      }
+      await sleep(RETRY_BASE_DELAY_MS * 2 ** (attempt - 1));
+    }
+    throw lastError;
+  }
+
   async fetchState(): Promise<InternalStateResponse> {
-    const res = await fetch(`${this.baseUrl}/internal/state`, {
+    const res = await this.fetchWithRetry(`${this.baseUrl}/internal/state`, {
       method: "GET",
       headers: this.authHeaders(),
     });
@@ -37,7 +63,7 @@ export class WorkerClient {
   }
 
   async postChunk(payload: IngestChunkRequest): Promise<IngestChunkResponse> {
-    const res = await fetch(`${this.baseUrl}/internal/ingest`, {
+    const res = await this.fetchWithRetry(`${this.baseUrl}/internal/ingest`, {
       method: "POST",
       headers: this.authHeaders(),
       body: JSON.stringify(payload),

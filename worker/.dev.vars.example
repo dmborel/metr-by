@@ -1,0 +1,7 @@
+# Local Wrangler secrets (copy to worker/.dev.vars; never commit .dev.vars)
+INTERNAL_INGEST_TOKEN=local-dev-token
+# Optional: protect POST/DELETE /api/watchlist (leave empty in local dev for open access)
+WATCHLIST_ADMIN_TOKEN=
+# Optional: enable outbound Telegram push alerts
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_CHAT_ID=

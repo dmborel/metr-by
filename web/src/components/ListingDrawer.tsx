@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
-import { kufarThumbUrl, type SnapshotRow } from "@metr-by/shared";
+import {
+  kufarThumbUrl,
+  matchesWatchedAddress,
+  type CreateWatchlistRequest,
+  type SnapshotRow,
+  type WatchlistItem,
+} from "@metr-by/shared";
 import {
   Drawer,
   DrawerBackdrop,
@@ -14,6 +20,10 @@ interface ListingDrawerProps {
   readonly selectedAdId: string | null;
   readonly selectedRow: SnapshotRow | null;
   readonly onClose: () => void;
+  readonly watchlist?: readonly WatchlistItem[];
+  readonly watchBusy?: boolean;
+  readonly onAddWatch?: (input: CreateWatchlistRequest) => Promise<boolean>;
+  readonly onRemoveWatch?: (id: string) => Promise<void>;
   readonly fetcher?: typeof fetch;
 }
 
@@ -36,6 +46,10 @@ export function ListingDrawer({
   selectedAdId,
   selectedRow,
   onClose,
+  watchlist = [],
+  watchBusy = false,
+  onAddWatch,
+  onRemoveWatch,
   fetcher,
 }: ListingDrawerProps) {
   const [detail, setDetail] = useState<ListingDetailRecord | null>(null);
@@ -119,6 +133,40 @@ export function ListingDrawer({
       ? Math.round((listing.area_living / listing.area_total) * 100)
       : null;
 
+  const watchCandidate = listing
+    ? {
+        address: listing.address ?? selectedRow?.address ?? null,
+        yandex_building_key: listing.yandex_building_key ?? null,
+        lat: listing.lat ?? selectedRow?.lat ?? null,
+        lon: listing.lon ?? selectedRow?.lon ?? null,
+      }
+    : null;
+
+  const matchedWatch = watchCandidate
+    ? watchlist.find((w) => matchesWatchedAddress(watchCandidate, w)) ?? null
+    : null;
+
+  const canWatch =
+    Boolean(onAddWatch && onRemoveWatch) &&
+    watchCandidate !== null &&
+    Boolean(watchCandidate.address || watchCandidate.yandex_building_key || (watchCandidate.lat != null && watchCandidate.lon != null));
+
+  const handleToggleWatch = () => {
+    if (!watchCandidate || !onAddWatch || !onRemoveWatch) return;
+    if (matchedWatch) {
+      void onRemoveWatch(matchedWatch.id);
+    } else {
+      const label = (watchCandidate.address || title || "").trim();
+      if (!label) return;
+      void onAddWatch({
+        label,
+        yandex_building_key: watchCandidate.yandex_building_key,
+        lat: watchCandidate.lat,
+        lon: watchCandidate.lon,
+      });
+    }
+  };
+
   return (
     <Drawer
       open={activeAdId !== null}
@@ -193,6 +241,18 @@ export function ListingDrawer({
                       .filter(Boolean)
                       .join(" · ")}
                   </div>
+                  {canWatch && (
+                    <div style={{ marginTop: 8 }}>
+                      <button
+                        type="button"
+                        className={`watch-toggle-btn${matchedWatch ? " is-watched" : ""}`}
+                        disabled={watchBusy}
+                        onClick={handleToggleWatch}
+                      >
+                        {matchedWatch ? "В отслеживаемых" : "Следить за домом"}
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="detail-price-bar num">

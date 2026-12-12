@@ -437,6 +437,17 @@ async function main(): Promise<void> {
   );
   const shouldPushSnapshots = !hasOtherSourceActive;
 
+  // Delta-filter clusters so D1 Free Tier writes only touch clusters affected by deltaListings
+  // (or newly created cluster_ids not present in priorStateByAd).
+  const priorClusterIds = new Set<string>();
+  for (const st of priorStateByAd.values()) {
+    priorClusterIds.add(st.cluster_id);
+  }
+  const touchedClusterIds = new Set<string>(deltaListings.map((d) => d.cluster_id));
+  const deltaClusters = clustering.clusters.filter(
+    (c) => touchedClusterIds.has(c.cluster_id) || !priorClusterIds.has(c.cluster_id),
+  );
+
   const pushRes = await workerClient.pushAll({
     run_id: runId,
     run_type: runType,
@@ -448,7 +459,7 @@ async function main(): Promise<void> {
     started_at: startedAt,
     finished_at: finishedAt,
     listings: deltaListings,
-    clusters: clustering.clusters,
+    clusters: deltaClusters,
     price_events: priceEvents,
     ai_verdicts: aiVerdicts,
     seen_ad_ids: runType === "full_sharded" && status === "ok" ? fetchedItems.map((i) => i.listing.ad_id) : undefined,

@@ -27,6 +27,8 @@ interface HeaderBarProps {
   readonly activeTags: readonly ActiveFilterTag[];
   readonly onChange: (next: FilterState) => void;
   readonly onOpenFilters: () => void;
+  readonly onOpenWatchlist?: () => void;
+  readonly watchlistCount?: number;
   readonly onOpenAdId: (adId: string) => void;
   readonly fetcher?: typeof fetch;
 }
@@ -46,6 +48,8 @@ export function HeaderBar({
   activeTags,
   onChange,
   onOpenFilters,
+  onOpenWatchlist,
+  watchlistCount = 0,
   onOpenAdId,
   fetcher,
 }: HeaderBarProps) {
@@ -80,6 +84,34 @@ export function HeaderBar({
               ))}
             </SelectContent>
           </Select>
+
+          {onOpenWatchlist && (
+            <button
+              type="button"
+              className="filter-btn"
+              aria-label="Отслеживаемые адреса"
+              onClick={onOpenWatchlist}
+            >
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M8 2a4 4 0 0 0-4 4v2.5L2.5 11h11L12 8.5V6a4 4 0 0 0-4-4Z" />
+                <path d="M6.5 13a1.5 1.5 0 0 0 3 0" />
+              </svg>
+              <span>Отслеживаемые</span>
+              {watchlistCount > 0 && (
+                <span className="filter-badge">{watchlistCount}</span>
+              )}
+            </button>
+          )}
 
           <button
             type="button"

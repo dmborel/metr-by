@@ -62,6 +62,6 @@ export async function handlePostInternalIngest(
     );
   }
 
-  const result = await ingestChunk(env.DB, parsed.data);
+  const result = await ingestChunk(env.DB, parsed.data, env);
   return jsonResponse(result, 200);
 }

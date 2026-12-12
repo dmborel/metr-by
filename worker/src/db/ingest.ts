@@ -1,4 +1,7 @@
-import type { IngestChunkRequest, IngestChunkResponse } from "@metr-by/shared";
+import type { IngestChunkRequest, IngestChunkResponse, IngestListingDelta, WatchlistItem } from "@metr-by/shared";
+import type { WorkerEnv } from "../env.js";
+import { listWatchlist } from "./watchlist.js";
+import { evaluateAndSendWatchlistAlerts } from "../notifications/watchlist-alerts.js";
 
 const BATCH_SIZE = 75;
 
@@ -13,12 +16,43 @@ function chunkArray<T>(items: readonly T[], size: number): T[][] {
 export async function ingestChunk(
   db: D1Database,
   payload: IngestChunkRequest,
+  env?: WorkerEnv,
 ): Promise<IngestChunkResponse> {
   const now = new Date().toISOString();
   let listingsUpserted = 0;
   let priceEventsInserted = 0;
   let snapshotsUpdated = 0;
   let listingsInactivated = 0;
+
+  // 0. Load watchlist (if table exists) and capture truly new ad_ids before upsert
+  let watches: WatchlistItem[] = [];
+  const newListings: IngestListingDelta[] = [];
+  if (env && (payload.listings.length > 0 || payload.price_events.length > 0)) {
+    try {
+      watches = await listWatchlist(db);
+    } catch {
+      watches = [];
+    }
+  }
+
+  if (watches.length > 0 && payload.listings.length > 0) {
+    const existingIds = new Set<string>();
+    for (const batch of chunkArray(payload.listings, BATCH_SIZE)) {
+      const adIds = batch.map((l) => l.ad_id);
+      const res = await db
+        .prepare(`SELECT ad_id FROM listings WHERE ad_id IN (SELECT value FROM json_each(?))`)
+        .bind(JSON.stringify(adIds))
+        .all<{ ad_id: string }>();
+      for (const row of res.results) {
+        existingIds.add(row.ad_id);
+      }
+    }
+    for (const listing of payload.listings) {
+      if (!existingIds.has(listing.ad_id)) {
+        newListings.push(listing);
+      }
+    }
+  }
 
   // 1. Batch upsert listings via json_each(?) (50-100 rows per SQL statement)
   for (const batch of chunkArray(payload.listings, BATCH_SIZE)) {
@@ -354,6 +388,20 @@ export async function ingestChunk(
       payload.is_final_chunk ? (payload.finished_at ?? now) : null,
     )
     .run();
+
+  // 9. Dispatch watchlist Telegram notifications (never fail ingest on Telegram error)
+  if (env && watches.length > 0 && (newListings.length > 0 || payload.price_events.length > 0)) {
+    try {
+      await evaluateAndSendWatchlistAlerts(env, {
+        watches,
+        newListings,
+        allChunkListings: payload.listings,
+        priceEvents: payload.price_events,
+      });
+    } catch (err) {
+      console.error("[watchlist] alert dispatch failed:", err);
+    }
+  }
 
   return {
     ok: true,

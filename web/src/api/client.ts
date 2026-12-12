@@ -33,6 +33,9 @@ export interface ListingDetailRecord {
     readonly microdistrict: string | null;
     readonly apartment_complex: string | null;
     readonly address: string | null;
+    readonly yandex_building_key?: string | null;
+    readonly lat?: number | null;
+    readonly lon?: number | null;
     readonly metro_station: string | null;
     readonly metro_walk_min: number | null;
     readonly subject: string;

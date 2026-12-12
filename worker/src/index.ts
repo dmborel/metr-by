@@ -1,22 +1,12 @@
-import { jsonResponse, type WorkerEnv } from "./env.js";
+import { jsonResponse, timingSafeEquals, type WorkerEnv } from "./env.js";
 import { handleGetListing, handleGetSnapshot } from "./routes/api.js";
 import { handleGeocode } from "./routes/geocode.js";
 import { handleGetInternalState, handlePostInternalIngest } from "./routes/internal.js";
-
-async function timingSafeEquals(a: string, b: string): Promise<boolean> {
-  const enc = new TextEncoder();
-  const [hashA, hashB] = await Promise.all([
-    crypto.subtle.digest("SHA-256", enc.encode(a)),
-    crypto.subtle.digest("SHA-256", enc.encode(b)),
-  ]);
-  const bytesA = new Uint8Array(hashA);
-  const bytesB = new Uint8Array(hashB);
-  let diff = 0;
-  for (let i = 0; i < bytesA.length; i++) {
-    diff |= bytesA[i]! ^ bytesB[i]!;
-  }
-  return diff === 0;
-}
+import {
+  handleDeleteWatchlist,
+  handleGetWatchlist,
+  handlePostWatchlist,
+} from "./routes/watchlist.js";
 
 async function isAuthorizedInternal(request: Request, env: WorkerEnv): Promise<boolean> {
   const expected = env.INTERNAL_INGEST_TOKEN;
@@ -46,9 +36,24 @@ export async function handleRequest(request: Request, env: WorkerEnv): Promise<R
     return jsonResponse({ error: "not_found" }, 404);
   }
 
+  if (pathname === "/api/watchlist") {
+    if (request.method === "GET") {
+      return handleGetWatchlist(env);
+    }
+    if (request.method === "POST") {
+      return handlePostWatchlist(request, env);
+    }
+    return jsonResponse({ error: "method_not_allowed" }, 405);
+  }
+
+  if (pathname.startsWith("/api/watchlist/") && request.method === "DELETE") {
+    const id = decodeURIComponent(pathname.slice("/api/watchlist/".length));
+    return handleDeleteWatchlist(id, request, env);
+  }
+
   if (pathname.startsWith("/api/snapshot/") && request.method === "GET") {
     const key = decodeURIComponent(pathname.slice("/api/snapshot/".length));
-    return handleGetSnapshot(key, env);
+    return handleGetSnapshot(key, env, request);
   }
 
   if (pathname.startsWith("/api/listing/") && request.method === "GET") {

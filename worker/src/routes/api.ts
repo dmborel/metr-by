@@ -3,20 +3,25 @@ import { jsonResponse, type WorkerEnv } from "../env.js";
 
 const SNAPSHOT_CACHE_CONTROL = "public, max-age=21600";
 
-async function decodeSnapshotBody(raw: string): Promise<string> {
-  if (!raw.startsWith("gz:")) {
-    return raw;
-  }
-  const binary = atob(raw.slice(3));
+function decodeBase64Bytes(b64: string): Uint8Array {
+  const binary = atob(b64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i);
   }
+  return bytes;
+}
+
+async function gunzipBytesToText(bytes: Uint8Array): Promise<string> {
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
   return await new Response(stream).text();
 }
 
-export async function handleGetSnapshot(key: string, env: WorkerEnv): Promise<Response> {
+export async function handleGetSnapshot(
+  key: string,
+  env: WorkerEnv,
+  request?: Request,
+): Promise<Response> {
   const parsedKey = AllSnapshotKeySchema.safeParse(key);
   if (!parsedKey.success) {
     return jsonResponse({ error: "invalid_snapshot_key" }, 400);
@@ -30,16 +35,29 @@ export async function handleGetSnapshot(key: string, env: WorkerEnv): Promise<Re
     return jsonResponse({ error: "snapshot_not_found" }, 404);
   }
 
-  const jsonBody = await decodeSnapshotBody(row.body);
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": SNAPSHOT_CACHE_CONTROL,
+    "X-Snapshot-Updated-At": row.updated_at,
+  };
 
-  return new Response(jsonBody, {
-    status: 200,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": SNAPSHOT_CACHE_CONTROL,
-      "X-Snapshot-Updated-At": row.updated_at,
-    },
-  });
+  if (row.body.startsWith("gz:")) {
+    const gzipBytes = decodeBase64Bytes(row.body.slice(3));
+    const acceptsGzip = (request?.headers.get("Accept-Encoding") ?? "")
+      .toLowerCase()
+      .includes("gzip");
+
+    if (acceptsGzip) {
+      headers["Content-Encoding"] = "gzip";
+      headers["Vary"] = "Accept-Encoding";
+      return new Response(gzipBytes, { status: 200, headers });
+    }
+
+    const jsonBody = await gunzipBytesToText(gzipBytes);
+    return new Response(jsonBody, { status: 200, headers });
+  }
+
+  return new Response(row.body, { status: 200, headers });
 }
 
 export async function handleGetListing(adId: string, env: WorkerEnv): Promise<Response> {

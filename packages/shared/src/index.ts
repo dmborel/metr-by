@@ -8,3 +8,4 @@ export * from "./scoring.js";
 export * from "./snapshot.js";
 export * from "./ingest.schema.js";
 export * from "./geocode.schema.js";
+export * from "./watchlist.js";

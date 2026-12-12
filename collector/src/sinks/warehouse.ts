@@ -165,9 +165,10 @@ export class GcpBigQuerySink implements WarehouseSink {
   ): Promise<string> {
     const bucket = this.storage.bucket(this.bucketName);
     const file = bucket.file(objectPath);
+    // Do not set contentEncoding: "gzip" so GCS does not transparently decompress .ndjson.gz
+    // before BigQuery's native gzip Batch Load job reads it.
     await file.save(toNdjsonGz(rows), {
-      contentType: "application/x-ndjson",
-      metadata: { contentEncoding: "gzip" },
+      contentType: "application/gzip",
     });
 
     const [job] = await this.bigquery
@@ -193,38 +194,41 @@ export class GcpBigQuerySink implements WarehouseSink {
     rawChangelog: readonly RawChangelogArchiveRow[],
     options?: WarehouseArchiveOptions,
   ): Promise<WarehouseArchiveResult> {
-    let snapshotLocation: string | null = null;
-    let changelogLocation: string | null = null;
-    let metadataLocation: string | null = null;
+    const snapshotTask =
+      dailySnapshots.length > 0
+        ? this.stageAndBatchLoad(
+            `staging/${snapshotDate}/${runId}_flats_daily_snapshots.ndjson.gz`,
+            "flats_daily_snapshots",
+            dailySnapshots,
+          )
+        : Promise.resolve<string | null>(null);
 
-    if (dailySnapshots.length > 0) {
-      snapshotLocation = await this.stageAndBatchLoad(
-        `staging/${snapshotDate}/${runId}_flats_daily_snapshots.ndjson.gz`,
-        "flats_daily_snapshots",
-        dailySnapshots,
-      );
-    }
+    const changelogTask =
+      rawChangelog.length > 0
+        ? this.stageAndBatchLoad(
+            `staging/${snapshotDate}/${runId}_flats_raw_changelog.ndjson.gz`,
+            "flats_raw_changelog",
+            rawChangelog,
+          )
+        : Promise.resolve<string | null>(null);
 
-    if (rawChangelog.length > 0) {
-      changelogLocation = await this.stageAndBatchLoad(
-        `staging/${snapshotDate}/${runId}_flats_raw_changelog.ndjson.gz`,
-        "flats_raw_changelog",
-        rawChangelog,
-      );
-    }
+    const metadataTask = options?.realtMetadata
+      ? (async (): Promise<string> => {
+          const metaPath = `staging/${snapshotDate}/${runId}_realt_metadata.json.gz`;
+          const bucket = this.storage.bucket(this.bucketName);
+          await bucket.file(metaPath).save(
+            gzipSync(Buffer.from(JSON.stringify(options.realtMetadata, null, 2), "utf8")),
+            { contentType: "application/gzip" },
+          );
+          return `gs://${this.bucketName}/${metaPath}`;
+        })()
+      : Promise.resolve<string | null>(null);
 
-    if (options?.realtMetadata) {
-      const metaPath = `staging/${snapshotDate}/${runId}_realt_metadata.json.gz`;
-      const bucket = this.storage.bucket(this.bucketName);
-      await bucket.file(metaPath).save(
-        gzipSync(Buffer.from(JSON.stringify(options.realtMetadata, null, 2), "utf8")),
-        {
-          contentType: "application/json",
-          metadata: { contentEncoding: "gzip" },
-        },
-      );
-      metadataLocation = `gs://${this.bucketName}/${metaPath}`;
-    }
+    const [snapshotLocation, changelogLocation, metadataLocation] = await Promise.all([
+      snapshotTask,
+      changelogTask,
+      metadataTask,
+    ]);
 
     return {
       sink: "gcp",

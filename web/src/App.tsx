@@ -10,6 +10,7 @@ import {
   getActiveFilterTags,
   type FilterState,
 } from "./state/filters.js";
+import { useWatchlist } from "./state/useWatchlist.js";
 import { HeaderBar } from "./components/HeaderBar.js";
 import { MetricStrip } from "./components/MetricStrip.js";
 import { DealList } from "./components/DealList.js";
@@ -19,6 +20,9 @@ const FiltersSheet = lazy(() =>
 );
 const ListingDrawer = lazy(() =>
   import("./components/ListingDrawer.js").then((m) => ({ default: m.ListingDrawer })),
+);
+const WatchlistDrawer = lazy(() =>
+  import("./components/WatchlistDrawer.js").then((m) => ({ default: m.WatchlistDrawer })),
 );
 
 const PAGE_SIZE = 50;
@@ -33,9 +37,12 @@ export function App({ fetcher }: AppProps) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [watchlistOpen, setWatchlistOpen] = useState(false);
   const [selectedAdId, setSelectedAdId] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [reloadNonce, setReloadNonce] = useState(0);
+
+  const watchlist = useWatchlist(fetcher);
 
   useEffect(() => {
     let cancelled = false;
@@ -91,6 +98,11 @@ export function App({ fetcher }: AppProps) {
         activeTags={activeTags}
         onChange={handleFilterChange}
         onOpenFilters={() => setFiltersOpen(true)}
+        onOpenWatchlist={() => {
+          watchlist.clearError();
+          setWatchlistOpen(true);
+        }}
+        watchlistCount={watchlist.items.length}
         onOpenAdId={(id) => setSelectedAdId(id)}
         fetcher={fetcher}
       />
@@ -133,11 +145,28 @@ export function App({ fetcher }: AppProps) {
           />
         )}
 
+        {watchlistOpen && (
+          <WatchlistDrawer
+            open={watchlistOpen}
+            onOpenChange={setWatchlistOpen}
+            items={watchlist.items}
+            busy={watchlist.busy}
+            error={watchlist.error}
+            onAdd={watchlist.addWatch}
+            onRemove={watchlist.removeWatch}
+            fetcher={fetcher}
+          />
+        )}
+
         {selectedAdId !== null && (
           <ListingDrawer
             selectedAdId={selectedAdId}
             selectedRow={selectedRow}
             onClose={() => setSelectedAdId(null)}
+            watchlist={watchlist.items}
+            watchBusy={watchlist.busy}
+            onAddWatch={watchlist.addWatch}
+            onRemoveWatch={watchlist.removeWatch}
             fetcher={fetcher}
           />
         )}

@@ -2,9 +2,6 @@ name = "metr-by-worker"
 main = "src/index.ts"
 compatibility_date = "2025-02-01"
 
-[vars]
-INTERNAL_INGEST_TOKEN = "local-dev-token"
-
 [assets]
 directory = "../web/dist"
 binding = "ASSETS"
