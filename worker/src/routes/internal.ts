@@ -1,5 +1,6 @@
 import { IngestChunkRequestSchema, type InternalStateResponse } from "@metr-by/shared";
 import { ingestChunk } from "../db/ingest.js";
+import { rebuildSnapshotsFromD1 } from "../db/snapshots.js";
 import { jsonResponse, type WorkerEnv } from "../env.js";
 
 export async function handleGetInternalState(env: WorkerEnv): Promise<Response> {
@@ -64,4 +65,9 @@ export async function handlePostInternalIngest(
 
   const result = await ingestChunk(env.DB, parsed.data, env);
   return jsonResponse(result, 200);
+}
+
+export async function handlePostRebuildSnapshots(env: WorkerEnv): Promise<Response> {
+  const updated = await rebuildSnapshotsFromD1(env.DB);
+  return jsonResponse({ ok: true, snapshots_updated: updated }, 200);
 }

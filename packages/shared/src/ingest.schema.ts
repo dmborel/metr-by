@@ -158,6 +158,7 @@ export const IngestChunkRequestSchema = z.object({
   ai_verdicts: z.array(IngestAiVerdictSchema).default([]),
   seen_ad_ids: z.array(z.string()).optional(),
   rent_benchmarks: z.array(RentBenchmarkSchema).optional(),
+  rebuild_snapshots: z.boolean().optional(),
   snapshots: z
     .array(
       z.object({

@@ -464,6 +464,7 @@ async function main(): Promise<void> {
     ai_verdicts: aiVerdicts,
     seen_ad_ids: runType === "full_sharded" && status === "ok" ? fetchedItems.map((i) => i.listing.ad_id) : undefined,
     snapshots: shouldPushSnapshots ? snapshots : undefined,
+    rebuild_snapshots: !shouldPushSnapshots,
   });
 
   console.log(

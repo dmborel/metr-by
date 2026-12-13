@@ -1,7 +1,11 @@
 import { jsonResponse, timingSafeEquals, type WorkerEnv } from "./env.js";
 import { handleGetListing, handleGetSnapshot, handleProxyImage } from "./routes/api.js";
 import { handleGeocode } from "./routes/geocode.js";
-import { handleGetInternalState, handlePostInternalIngest } from "./routes/internal.js";
+import {
+  handleGetInternalState,
+  handlePostInternalIngest,
+  handlePostRebuildSnapshots,
+} from "./routes/internal.js";
 import {
   handleDeleteWatchlist,
   handleGetWatchlist,
@@ -32,6 +36,9 @@ export async function handleRequest(request: Request, env: WorkerEnv): Promise<R
     }
     if (pathname === "/internal/ingest" && request.method === "POST") {
       return handlePostInternalIngest(request, env);
+    }
+    if (pathname === "/internal/rebuild-snapshots" && request.method === "POST") {
+      return handlePostRebuildSnapshots(env);
     }
     return jsonResponse({ error: "not_found" }, 404);
   }

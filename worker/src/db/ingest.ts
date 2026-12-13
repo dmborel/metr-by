@@ -1,6 +1,7 @@
 import type { IngestChunkRequest, IngestChunkResponse, IngestListingDelta, WatchlistItem } from "@metr-by/shared";
 import type { WorkerEnv } from "../env.js";
 import { listWatchlist } from "./watchlist.js";
+import { rebuildSnapshotsFromD1 } from "./snapshots.js";
 import { evaluateAndSendWatchlistAlerts } from "../notifications/watchlist-alerts.js";
 
 const BATCH_SIZE = 75;
@@ -388,6 +389,11 @@ export async function ingestChunk(
       payload.is_final_chunk ? (payload.finished_at ?? now) : null,
     )
     .run();
+
+  // 8b. Rebuild combined snapshots from D1 on hybrid single-source final chunk
+  if (payload.is_final_chunk && payload.rebuild_snapshots) {
+    snapshotsUpdated += await rebuildSnapshotsFromD1(db, payload.finished_at ?? now);
+  }
 
   // 9. Dispatch watchlist Telegram notifications (never fail ingest on Telegram error)
   if (env && watches.length > 0 && (newListings.length > 0 || payload.price_events.length > 0)) {

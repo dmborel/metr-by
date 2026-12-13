@@ -157,6 +157,7 @@ export class WorkerClient {
       ai_verdicts: basePayload.ai_verdicts,
       rent_benchmarks: basePayload.rent_benchmarks,
       seen_ad_ids: basePayload.seen_ad_ids,
+      rebuild_snapshots: basePayload.rebuild_snapshots,
     });
 
     return {
