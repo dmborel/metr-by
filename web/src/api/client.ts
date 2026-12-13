@@ -87,7 +87,7 @@ export interface ListingDetailRecord {
 }
 
 const ALL_SHARDS: readonly SnapshotKey[] = ["r1_sec", "r1_new", "r2", "r3", "r4plus"];
-const SNAPSHOT_SCHEMA_VERSION = 7;
+const SNAPSHOT_SCHEMA_VERSION = 8;
 
 const shardCache = new Map<SnapshotKey, { rows: SnapshotRow[]; updatedAt: string }>();
 

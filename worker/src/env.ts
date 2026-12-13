@@ -5,6 +5,11 @@ export interface WorkerEnv {
   readonly TELEGRAM_BOT_TOKEN?: string;
   readonly TELEGRAM_CHAT_ID?: string;
   readonly WATCHLIST_ADMIN_TOKEN?: string;
+  readonly MS_CLIENT_ID?: string;
+  readonly MS_CLIENT_SECRET?: string;
+  readonly MS_TENANT?: string;
+  readonly ALLOWED_EMAIL?: string;
+  readonly AUTH_SESSION_SECRET?: string;
 }
 
 export async function timingSafeEquals(a: string, b: string): Promise<boolean> {

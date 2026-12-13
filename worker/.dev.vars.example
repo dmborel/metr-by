@@ -5,3 +5,9 @@ WATCHLIST_ADMIN_TOKEN=
 # Optional: enable outbound Telegram push alerts
 TELEGRAM_BOT_TOKEN=
 TELEGRAM_CHAT_ID=
+# Optional: enable Microsoft OIDC gate (leave empty in local dev for open access)
+MS_CLIENT_ID=
+MS_CLIENT_SECRET=
+MS_TENANT=consumers
+ALLOWED_EMAIL=
+AUTH_SESSION_SECRET=

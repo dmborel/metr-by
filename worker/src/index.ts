@@ -1,4 +1,11 @@
 import { jsonResponse, timingSafeEquals, type WorkerEnv } from "./env.js";
+import {
+  getAuthenticatedEmail,
+  handleAuthCallback,
+  handleAuthLogin,
+  handleAuthLogout,
+  isOAuthEnabled,
+} from "./auth/microsoft.js";
 import { handleGetListing, handleGetSnapshot, handleProxyImage } from "./routes/api.js";
 import { handleGeocode } from "./routes/geocode.js";
 import {
@@ -41,6 +48,34 @@ export async function handleRequest(request: Request, env: WorkerEnv): Promise<R
       return handlePostRebuildSnapshots(env);
     }
     return jsonResponse({ error: "not_found" }, 404);
+  }
+
+  if (pathname === "/auth/login" && request.method === "GET") {
+    return handleAuthLogin(request, env);
+  }
+  if (pathname === "/auth/callback" && request.method === "GET") {
+    return handleAuthCallback(request, env);
+  }
+  if (pathname === "/auth/logout" && (request.method === "GET" || request.method === "POST")) {
+    return handleAuthLogout(request);
+  }
+
+  // Gate all non-internal routes (API + Web SPA) behind Microsoft OIDC when MS_CLIENT_ID is configured
+  if (isOAuthEnabled(env)) {
+    const email = await getAuthenticatedEmail(request, env);
+    if (!email) {
+      if (pathname.startsWith("/api/")) {
+        return jsonResponse({ error: "unauthorized" }, 401, { "Cache-Control": "no-store" });
+      }
+      const next = encodeURIComponent(`${pathname}${url.search}`);
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: `/auth/login?next=${next}`,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
   }
 
   if (pathname === "/api/watchlist") {
