@@ -85,16 +85,6 @@ export async function handleGetSnapshot(
 
   if (row.body.startsWith("gz:")) {
     const gzipBytes = decodeBase64Bytes(row.body.slice(3));
-    const acceptsGzip = (request?.headers.get("Accept-Encoding") ?? "")
-      .toLowerCase()
-      .includes("gzip");
-
-    if (acceptsGzip) {
-      headers["Content-Encoding"] = "gzip";
-      headers["Vary"] = "Accept-Encoding";
-      return new Response(gzipBytes, { status: 200, headers });
-    }
-
     const jsonBody = await gunzipBytesToText(gzipBytes);
     return new Response(jsonBody, { status: 200, headers });
   }
