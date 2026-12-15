@@ -1,5 +1,11 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { DailySupplyPulseRow } from "@metr-by/shared";
+import {
+  buildMonotonePath,
+  computeYDomain,
+  fmtCompactTick,
+  pickAxisIndices,
+} from "./chartUtils.js";
 
 interface SupplyPulseReportProps {
   readonly rows: readonly DailySupplyPulseRow[];
@@ -15,6 +21,7 @@ function fmtSignedInt(n: number): string {
 }
 
 export function SupplyPulseReport({ rows }: SupplyPulseReportProps) {
+  const gradId = useId();
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
   if (rows.length === 0) {
@@ -31,35 +38,33 @@ export function SupplyPulseReport({ rows }: SupplyPulseReportProps) {
   const active = rows[selectedIdx] ?? latest;
 
   const width = 600;
-  const height = 180;
-  const padL = 10;
-  const padR = 10;
-  const padT = 14;
-  const padB = 26;
+  const height = 204;
+  const padL = 44;
+  const padR = 14;
+  const padT = 16;
+  const padB = 28;
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
 
   const counts = rows.map((r) => r.active_count);
-  const minC = Math.min(...counts);
-  const maxC = Math.max(...counts);
-  const span = Math.max(1, maxC - minC);
-  const yMin = Math.max(0, minC - span * 0.12);
-  const yMax = maxC + span * 0.12;
+  const { yMin, yMax, ticks } = computeYDomain(Math.min(...counts), Math.max(...counts), true);
 
   const xAt = (i: number) =>
     rows.length === 1 ? padL + plotW / 2 : padL + (i / (rows.length - 1)) * plotW;
-  const yAt = (v: number) => padT + (1 - (v - yMin) / (yMax - yMin)) * plotH;
+  const yAt = (v: number) => padT + (1 - (v - yMin) / Math.max(1, yMax - yMin)) * plotH;
 
-  const linePath = rows
-    .map((r, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yAt(r.active_count).toFixed(1)}`)
-    .join(" ");
-
+  const pts = rows.map((r, i) => ({ x: xAt(i), y: yAt(r.active_count) }));
+  const linePath = buildMonotonePath(pts);
+  const baseY = padT + plotH;
   const areaPath =
     rows.length >= 2
-      ? `${linePath} L${xAt(rows.length - 1).toFixed(1)},${(padT + plotH).toFixed(1)} L${xAt(0).toFixed(1)},${(padT + plotH).toFixed(1)} Z`
+      ? `${linePath} L${pts[pts.length - 1]!.x.toFixed(1)},${baseY.toFixed(1)} L${pts[0]!.x.toFixed(1)},${baseY.toFixed(1)} Z`
       : "";
 
   const slotW = plotW / Math.max(1, rows.length);
+  const labelIndices = pickAxisIndices(rows.length, rows.length <= 7 ? rows.length : 5);
+  const selX = xAt(selectedIdx);
+  const selY = yAt(active.active_count);
 
   return (
     <div className="analytics-section">
@@ -68,7 +73,10 @@ export function SupplyPulseReport({ rows }: SupplyPulseReportProps) {
           <div className="metric-label">Активных сегодня</div>
           <div className="metric-value num">{latest.active_count.toLocaleString("ru-RU")}</div>
           <div className="metric-sub num">
-            Медиана: {latest.median_ppsm !== null ? `$${Math.round(latest.median_ppsm).toLocaleString("ru-RU")}/м²` : "—"}
+            Медиана:{" "}
+            {latest.median_ppsm !== null
+              ? `$${Math.round(latest.median_ppsm).toLocaleString("ru-RU")}/м²`
+              : "—"}
           </div>
         </div>
         <div className="metric-col-right">
@@ -113,43 +121,59 @@ export function SupplyPulseReport({ rows }: SupplyPulseReportProps) {
           role="img"
           aria-label="График активного предложения по дням"
         >
-          {areaPath && <path d={areaPath} className="svg-band" />}
+          <defs>
+            <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="currentColor" stopOpacity="0.16" />
+              <stop offset="100%" stopColor="currentColor" stopOpacity="0.0" />
+            </linearGradient>
+          </defs>
+
+          {ticks.map((tick, idx) => {
+            const y = yAt(tick);
+            return (
+              <g key={idx}>
+                <line
+                  x1={padL}
+                  x2={width - padR}
+                  y1={y}
+                  y2={y}
+                  className={idx === 0 ? "svg-baseline" : "svg-grid"}
+                />
+                <text x={padL - 8} y={y + 3.5} textAnchor="end" className="svg-y-label">
+                  {fmtCompactTick(tick)}
+                </text>
+              </g>
+            );
+          })}
+
+          {areaPath && <path d={areaPath} fill={`url(#${gradId})`} className="svg-area-tint" />}
           <path d={linePath} className="svg-line-primary" fill="none" />
-          <line
-            x1={xAt(selectedIdx)}
-            x2={xAt(selectedIdx)}
-            y1={padT}
-            y2={padT + plotH}
-            className="svg-guide"
-          />
+          <line x1={selX} x2={selX} y1={padT} y2={baseY} className="svg-guide" />
+
           {rows.map((r, i) => {
             const cx = xAt(i);
             const cy = yAt(r.active_count);
             const isSelected = i === selectedIdx;
-            const showLabel =
-              i === 0 || i === rows.length - 1 || i === Math.floor(rows.length / 2);
+            const showLabel = labelIndices.has(i);
             return (
               <g key={r.snapshot_date}>
-                <circle
-                  cx={cx}
-                  cy={cy}
-                  r={isSelected ? 4.5 : 2}
-                  className={isSelected ? "svg-dot-active" : "svg-dot"}
-                />
+                {!isSelected && rows.length <= 16 && (
+                  <circle cx={cx} cy={cy} r={2.2} className="svg-dot" />
+                )}
                 {showLabel && (
                   <text
                     x={cx}
-                    y={height - 6}
+                    y={height - 7}
                     textAnchor={i === 0 ? "start" : i === rows.length - 1 ? "end" : "middle"}
-                    className="svg-axis-label"
+                    className={isSelected ? "svg-axis-label svg-axis-label-active" : "svg-axis-label"}
                   >
                     {fmtShortDate(r.snapshot_date)}
                   </text>
                 )}
                 <rect
-                  x={Math.max(0, cx - slotW / 2)}
+                  x={Math.max(padL, cx - slotW / 2)}
                   y={0}
-                  width={Math.max(14, slotW)}
+                  width={Math.max(16, slotW)}
                   height={height}
                   fill="transparent"
                   className="svg-hit"
@@ -159,6 +183,9 @@ export function SupplyPulseReport({ rows }: SupplyPulseReportProps) {
               </g>
             );
           })}
+
+          <circle cx={selX} cy={selY} r={7} className="svg-dot-halo" />
+          <circle cx={selX} cy={selY} r={4} className="svg-dot-active" />
         </svg>
       </div>
     </div>

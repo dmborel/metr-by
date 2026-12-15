@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { BiggestDailyDropRow, DailyPriceCutVelocityRow } from "@metr-by/shared";
+import { buildMonotonePath, fmtCompactTick, pickAxisIndices } from "./chartUtils.js";
 
 interface PriceCutsReportProps {
   readonly rows: readonly DailyPriceCutVelocityRow[];
@@ -40,31 +41,36 @@ export function PriceCutsReport({ rows, biggestDrops }: PriceCutsReportProps) {
   const active = rows[selectedIdx] ?? latest;
 
   const width = 600;
-  const height = 180;
-  const padL = 10;
-  const padR = 10;
-  const padT = 14;
-  const padB = 26;
+  const height = 204;
+  const padL = 36;
+  const padR = 14;
+  const padT = 16;
+  const padB = 28;
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
 
-  const maxY = Math.max(
+  const maxRaw = Math.max(
     1,
     ...rows.map((r) => Math.max(r.cuts_count, r.rolling_7d_avg_cuts ?? 0)),
   );
+  const yMax = Math.ceil(maxRaw * 1.15);
+  const ticks = [0, Math.round(yMax / 2), yMax];
+
   const slotW = plotW / Math.max(1, rows.length);
-  const barW = Math.max(4, Math.min(18, slotW * 0.65));
-
+  const barW = Math.max(6, Math.min(26, slotW * 0.56));
   const xCenter = (i: number) => padL + (i + 0.5) * slotW;
-  const yAt = (v: number) => padT + (1 - v / (maxY * 1.1)) * plotH;
+  const yAt = (v: number) => padT + (1 - v / Math.max(1, yMax)) * plotH;
+  const baseY = padT + plotH;
 
-  const avgLine = rows
-    .map((r, i) => {
-      if (r.rolling_7d_avg_cuts === null) return null;
-      return `${i === 0 ? "M" : "L"}${xCenter(i).toFixed(1)},${yAt(r.rolling_7d_avg_cuts).toFixed(1)}`;
-    })
-    .filter(Boolean)
-    .join(" ");
+  const avgPts = rows
+    .map((r, i) =>
+      r.rolling_7d_avg_cuts !== null
+        ? { x: xCenter(i), y: yAt(r.rolling_7d_avg_cuts) }
+        : null,
+    )
+    .filter((p): p is { x: number; y: number } => p !== null);
+  const avgLine = buildMonotonePath(avgPts);
+  const labelIndices = pickAxisIndices(rows.length, rows.length <= 7 ? rows.length : 5);
 
   return (
     <div className="analytics-section">
@@ -109,13 +115,30 @@ export function PriceCutsReport({ rows, biggestDrops }: PriceCutsReportProps) {
           role="img"
           aria-label="График ежедневных снижений цен и скользящего среднего за 7 дней"
         >
+          {ticks.map((tick, idx) => {
+            const y = yAt(tick);
+            return (
+              <g key={idx}>
+                <line
+                  x1={padL}
+                  x2={width - padR}
+                  y1={y}
+                  y2={y}
+                  className={idx === 0 ? "svg-baseline" : "svg-grid"}
+                />
+                <text x={padL - 8} y={y + 3.5} textAnchor="end" className="svg-y-label">
+                  {fmtCompactTick(tick)}
+                </text>
+              </g>
+            );
+          })}
+
           {rows.map((r, i) => {
             const cx = xCenter(i);
             const yTop = yAt(r.cuts_count);
-            const barH = Math.max(1, padT + plotH - yTop);
+            const barH = Math.max(2, baseY - yTop);
             const isSelected = i === selectedIdx;
-            const showLabel =
-              i === 0 || i === rows.length - 1 || i === Math.floor(rows.length / 2);
+            const showLabel = labelIndices.has(i);
             return (
               <g key={r.snapshot_date}>
                 <rect
@@ -123,23 +146,23 @@ export function PriceCutsReport({ rows, biggestDrops }: PriceCutsReportProps) {
                   y={yTop}
                   width={barW}
                   height={barH}
-                  rx={2}
+                  rx={3}
                   className={isSelected ? "svg-bar-active" : "svg-bar"}
                 />
                 {showLabel && (
                   <text
                     x={cx}
-                    y={height - 6}
-                    textAnchor={i === 0 ? "start" : i === rows.length - 1 ? "end" : "middle"}
-                    className="svg-axis-label"
+                    y={height - 7}
+                    textAnchor="middle"
+                    className={isSelected ? "svg-axis-label svg-axis-label-active" : "svg-axis-label"}
                   >
                     {fmtShortDate(r.snapshot_date)}
                   </text>
                 )}
                 <rect
-                  x={Math.max(0, cx - slotW / 2)}
+                  x={Math.max(padL, cx - slotW / 2)}
                   y={0}
-                  width={Math.max(14, slotW)}
+                  width={Math.max(16, slotW)}
                   height={height}
                   fill="transparent"
                   className="svg-hit"
@@ -149,6 +172,8 @@ export function PriceCutsReport({ rows, biggestDrops }: PriceCutsReportProps) {
               </g>
             );
           })}
+
+          {avgLine && <path d={avgLine} className="svg-line-accent-halo" fill="none" />}
           {avgLine && <path d={avgLine} className="svg-line-accent" fill="none" />}
         </svg>
 

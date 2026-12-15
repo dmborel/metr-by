@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { PriceIndexMonthlyRow } from "@metr-by/shared";
+import { buildMonotonePath, computeYDomain, pickAxisIndices } from "./chartUtils.js";
 
 interface PriceIndexReportProps {
   readonly rows: readonly PriceIndexMonthlyRow[];
@@ -37,6 +38,7 @@ function fmtMonthRu(ym: string): string {
 }
 
 export function PriceIndexReport({ rows }: PriceIndexReportProps) {
+  const gradId = useId();
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
 
   if (rows.length === 0) {
@@ -53,11 +55,11 @@ export function PriceIndexReport({ rows }: PriceIndexReportProps) {
   const active = rows[selectedIdx] ?? latest;
 
   const width = 600;
-  const height = 180;
-  const padL = 10;
-  const padR = 10;
-  const padT = 14;
-  const padB = 26;
+  const height = 204;
+  const padL = 48;
+  const padR = 14;
+  const padT = 16;
+  const padB = 28;
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
 
@@ -67,35 +69,31 @@ export function PriceIndexReport({ rows }: PriceIndexReportProps) {
     if (r.p25_ppsm < minVal) minVal = r.p25_ppsm;
     if (r.p75_ppsm > maxVal) maxVal = r.p75_ppsm;
   }
-  const span = Math.max(1, maxVal - minVal);
-  const yMin = minVal - span * 0.08;
-  const yMax = maxVal + span * 0.08;
+  const { yMin, yMax, ticks } = computeYDomain(minVal, maxVal, false);
 
   const xAt = (i: number) =>
     rows.length === 1 ? padL + plotW / 2 : padL + (i / (rows.length - 1)) * plotW;
-  const yAt = (v: number) => padT + (1 - (v - yMin) / (yMax - yMin)) * plotH;
+  const yAt = (v: number) => padT + (1 - (v - yMin) / Math.max(1, yMax - yMin)) * plotH;
 
-  const medianLine = rows
-    .map((r, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yAt(r.median_ppsm).toFixed(1)}`)
-    .join(" ");
+  const medianPts = rows.map((r, i) => ({ x: xAt(i), y: yAt(r.median_ppsm) }));
+  const medianLine = buildMonotonePath(medianPts);
+  const p75Line = buildMonotonePath(rows.map((r, i) => ({ x: xAt(i), y: yAt(r.p75_ppsm) })));
+  const p25RevLine = buildMonotonePath(
+    [...rows].reverse().map((r, revI) => {
+      const i = rows.length - 1 - revI;
+      return { x: xAt(i), y: yAt(r.p25_ppsm) };
+    }),
+  );
 
   const bandPath =
     rows.length >= 2
-      ? [
-          ...rows.map(
-            (r, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yAt(r.p75_ppsm).toFixed(1)}`,
-          ),
-          ...[...rows]
-            .reverse()
-            .map((r, revI) => {
-              const i = rows.length - 1 - revI;
-              return `L${xAt(i).toFixed(1)},${yAt(r.p25_ppsm).toFixed(1)}`;
-            }),
-          "Z",
-        ].join(" ")
+      ? `${p75Line} L${xAt(rows.length - 1).toFixed(1)},${yAt(rows[rows.length - 1]!.p25_ppsm).toFixed(1)} ${p25RevLine.replace(/^M/, "L")} Z`
       : "";
 
-  const slotW = rows.length > 0 ? plotW / rows.length : plotW;
+  const slotW = plotW / Math.max(1, rows.length);
+  const labelIndices = pickAxisIndices(rows.length, 5);
+  const selX = xAt(selectedIdx);
+  const selY = yAt(active.median_ppsm);
 
   return (
     <div className="analytics-section">
@@ -135,43 +133,59 @@ export function PriceIndexReport({ rows }: PriceIndexReportProps) {
           role="img"
           aria-label="График индекса цены за квадратный метр по месяцам"
         >
-          {bandPath && <path d={bandPath} className="svg-band" />}
+          <defs>
+            <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="currentColor" stopOpacity="0.14" />
+              <stop offset="100%" stopColor="currentColor" stopOpacity="0.03" />
+            </linearGradient>
+          </defs>
+
+          {ticks.map((tick, idx) => {
+            const y = yAt(tick);
+            return (
+              <g key={idx}>
+                <line
+                  x1={padL}
+                  x2={width - padR}
+                  y1={y}
+                  y2={y}
+                  className={idx === 0 ? "svg-baseline" : "svg-grid"}
+                />
+                <text x={padL - 8} y={y + 3.5} textAnchor="end" className="svg-y-label">
+                  ${Math.round(tick).toLocaleString("ru-RU")}
+                </text>
+              </g>
+            );
+          })}
+
+          {bandPath && <path d={bandPath} fill={`url(#${gradId})`} className="svg-band-tint" />}
           <path d={medianLine} className="svg-line-primary" fill="none" />
-          <line
-            x1={xAt(selectedIdx)}
-            x2={xAt(selectedIdx)}
-            y1={padT}
-            y2={padT + plotH}
-            className="svg-guide"
-          />
+          <line x1={selX} x2={selX} y1={padT} y2={padT + plotH} className="svg-guide" />
+
           {rows.map((r, i) => {
             const cx = xAt(i);
             const cy = yAt(r.median_ppsm);
             const isSelected = i === selectedIdx;
-            const showLabel =
-              i === 0 || i === rows.length - 1 || i === Math.floor(rows.length / 2);
+            const showLabel = labelIndices.has(i);
             return (
               <g key={r.month}>
-                <circle
-                  cx={cx}
-                  cy={cy}
-                  r={isSelected ? 4.5 : 2.5}
-                  className={isSelected ? "svg-dot-active" : "svg-dot"}
-                />
+                {!isSelected && rows.length <= 16 && (
+                  <circle cx={cx} cy={cy} r={2.2} className="svg-dot" />
+                )}
                 {showLabel && (
                   <text
                     x={cx}
-                    y={height - 6}
+                    y={height - 7}
                     textAnchor={i === 0 ? "start" : i === rows.length - 1 ? "end" : "middle"}
-                    className="svg-axis-label"
+                    className={isSelected ? "svg-axis-label svg-axis-label-active" : "svg-axis-label"}
                   >
                     {fmtMonthRu(r.month)}
                   </text>
                 )}
                 <rect
-                  x={Math.max(0, cx - slotW / 2)}
+                  x={Math.max(padL, cx - slotW / 2)}
                   y={0}
-                  width={Math.max(16, slotW)}
+                  width={Math.max(18, slotW)}
                   height={height}
                   fill="transparent"
                   className="svg-hit"
@@ -181,6 +195,9 @@ export function PriceIndexReport({ rows }: PriceIndexReportProps) {
               </g>
             );
           })}
+
+          <circle cx={selX} cy={selY} r={7} className="svg-dot-halo" />
+          <circle cx={selX} cy={selY} r={4} className="svg-dot-active" />
         </svg>
 
         <div className="chart-legend">
