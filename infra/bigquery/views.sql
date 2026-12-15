@@ -91,7 +91,8 @@ WITH valid_rows AS (
     ppsm
   FROM `metr_by.v_daily_latest`
   WHERE status = 'active'
-    AND ppsm BETWEEN 400 AND 15000
+    AND area_total >= 12
+    AND ppsm BETWEEN 500 AND 8000
     AND snapshot_date >= DATE_SUB(DATE_TRUNC(CURRENT_DATE(), MONTH), INTERVAL 36 MONTH)
 ),
 expanded AS (
@@ -156,6 +157,7 @@ window_rows AS (
     d.segment,
     d.build_type,
     d.source,
+    d.area_total,
     d.ppsm,
     d.status,
     l.first_seen_date,
@@ -173,7 +175,7 @@ active_expanded AS (
     src AS source,
     IF(status = 'active', 1, 0) AS is_active,
     IF(snapshot_date = first_seen_date, 1, 0) AS is_new,
-    IF(status = 'active' AND ppsm BETWEEN 400 AND 15000, ppsm, NULL) AS valid_ppsm
+    IF(status = 'active' AND area_total >= 12 AND ppsm BETWEEN 500 AND 8000, ppsm, NULL) AS valid_ppsm
   FROM window_rows,
     UNNEST(['all', source]) AS src
 ),
@@ -233,6 +235,7 @@ price_diffs AS (
     segment,
     build_type,
     source,
+    area_total,
     price_usd,
     LAG(price_usd) OVER (PARTITION BY ad_id ORDER BY snapshot_date) AS prev_price_usd
   FROM `metr_by.v_daily_latest`
@@ -251,10 +254,10 @@ meaningful_events AS (
   WHERE prev_price_usd IS NOT NULL
     AND prev_price_usd > 0
     AND snapshot_date > DATE_SUB(m.max_snapshot_date, INTERVAL 45 DAY)
-    AND (
-      ABS(price_usd - prev_price_usd) >= 250
-      OR ABS(SAFE_DIVIDE(price_usd - prev_price_usd, prev_price_usd) * 100.0) >= 1.0
-    )
+    AND ABS(price_usd - prev_price_usd) >= 250
+    AND ABS(SAFE_DIVIDE(price_usd - prev_price_usd, prev_price_usd) * 100.0) >= 1.0
+    AND ABS(SAFE_DIVIDE(price_usd - prev_price_usd, prev_price_usd) * 100.0) <= 35.0
+    AND (area_total IS NULL OR area_total <= 0 OR SAFE_DIVIDE(prev_price_usd, area_total) <= 10000)
 ),
 calendar_slices AS (
   SELECT DISTINCT
@@ -356,17 +359,17 @@ SELECT
   p.new_price_usd,
   p.new_price_usd - p.prev_price_usd AS cut_usd,
   ROUND(SAFE_DIVIDE(p.new_price_usd - p.prev_price_usd, p.prev_price_usd) * 100.0, 2) AS cut_pct,
-  IF(p.ppsm BETWEEN 400 AND 15000, p.ppsm, NULL) AS ppsm
+  IF(p.area_total >= 12 AND p.ppsm BETWEEN 500 AND 8000, p.ppsm, NULL) AS ppsm
 FROM price_diffs p
 CROSS JOIN max_dt m
 WHERE p.snapshot_date = m.max_snapshot_date
   AND p.prev_price_usd IS NOT NULL
   AND p.prev_price_usd > 0
   AND p.new_price_usd < p.prev_price_usd
-  AND (
-    ABS(p.new_price_usd - p.prev_price_usd) >= 250
-    OR ABS(SAFE_DIVIDE(p.new_price_usd - p.prev_price_usd, p.prev_price_usd) * 100.0) >= 1.0
-  )
+  AND ABS(p.new_price_usd - p.prev_price_usd) >= 250
+  AND ABS(SAFE_DIVIDE(p.new_price_usd - p.prev_price_usd, p.prev_price_usd) * 100.0) >= 1.0
+  AND ABS(SAFE_DIVIDE(p.new_price_usd - p.prev_price_usd, p.prev_price_usd) * 100.0) <= 35.0
+  AND (p.area_total IS NULL OR p.area_total <= 0 OR SAFE_DIVIDE(p.prev_price_usd, p.area_total) <= 10000)
 ORDER BY cut_usd ASC
 LIMIT 40;
 

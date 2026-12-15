@@ -72,74 +72,48 @@ export function HeaderBar({
           </span>
         </div>
 
-        <div className="topbar-actions">
-          {onViewChange && (
-            <SegmentedControl
-              aria-label="Раздел"
-              value={view}
+        {onViewChange && (
+          <SegmentedControl
+            aria-label="Раздел"
+            value={view}
+            onValueChange={(val) => {
+              if (val === "list" || val === "trends") onViewChange(val);
+            }}
+          >
+            <SegmentedControlIndicator />
+            <SegmentedControlItem value="list">Список</SegmentedControlItem>
+            <SegmentedControlItem value="trends">Тренды</SegmentedControlItem>
+          </SegmentedControl>
+        )}
+      </div>
+
+      {view === "list" && (
+        <>
+          <div className="topbar-actions">
+            <Select
+              value={filters.sort}
               onValueChange={(val) => {
-                if (val === "list" || val === "trends") onViewChange(val);
+                if (val) onChange({ ...filters, sort: val as SortKey });
               }}
             >
-              <SegmentedControlIndicator />
-              <SegmentedControlItem value="list">Список</SegmentedControlItem>
-              <SegmentedControlItem value="trends">Тренды</SegmentedControlItem>
-            </SegmentedControl>
-          )}
+              <SelectTrigger aria-label="Сортировка">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {sortOptions.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
-          {view === "list" && (
-            <>
-              <Select
-                value={filters.sort}
-                onValueChange={(val) => {
-                  if (val) onChange({ ...filters, sort: val as SortKey });
-                }}
-              >
-                <SelectTrigger aria-label="Сортировка">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {sortOptions.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              {onOpenWatchlist && (
-                <button
-                  type="button"
-                  className="filter-btn"
-                  aria-label="Отслеживаемые адреса"
-                  onClick={onOpenWatchlist}
-                >
-                  <svg
-                    width="13"
-                    height="13"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M8 2a4 4 0 0 0-4 4v2.5L2.5 11h11L12 8.5V6a4 4 0 0 0-4-4Z" />
-                    <path d="M6.5 13a1.5 1.5 0 0 0 3 0" />
-                  </svg>
-                  <span className="watchlist-btn-label">Отслеживаемые</span>
-                  {watchlistCount > 0 && (
-                    <span className="filter-badge">{watchlistCount}</span>
-                  )}
-                </button>
-              )}
-
+            {onOpenWatchlist && (
               <button
                 type="button"
                 className="filter-btn"
-                aria-label="Открыть фильтры"
-                onClick={onOpenFilters}
+                aria-label="Отслеживаемые адреса"
+                onClick={onOpenWatchlist}
               >
                 <svg
                   width="13"
@@ -147,24 +121,46 @@ export function HeaderBar({
                   viewBox="0 0 16 16"
                   fill="none"
                   stroke="currentColor"
-                  strokeWidth="1.6"
+                  strokeWidth="1.5"
                   strokeLinecap="round"
+                  strokeLinejoin="round"
                   aria-hidden="true"
                 >
-                  <path d="M2 4h12M4 8h8M6 12h4" />
+                  <path d="M8 2a4 4 0 0 0-4 4v2.5L2.5 11h11L12 8.5V6a4 4 0 0 0-4-4Z" />
+                  <path d="M6.5 13a1.5 1.5 0 0 0 3 0" />
                 </svg>
-                <span>Фильтры</span>
-                {activeTags.length > 0 && (
-                  <span className="filter-badge">{activeTags.length}</span>
+                <span className="watchlist-btn-label">Отслеживаемые</span>
+                {watchlistCount > 0 && (
+                  <span className="filter-badge">{watchlistCount}</span>
                 )}
               </button>
-            </>
-          )}
-        </div>
-      </div>
+            )}
 
-      {view === "list" && (
-        <>
+            <button
+              type="button"
+              className="filter-btn"
+              aria-label="Открыть фильтры"
+              onClick={onOpenFilters}
+            >
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <path d="M2 4h12M4 8h8M6 12h4" />
+              </svg>
+              <span>Фильтры</span>
+              {activeTags.length > 0 && (
+                <span className="filter-badge">{activeTags.length}</span>
+              )}
+            </button>
+          </div>
+
           <SearchBar
             allRows={allRows}
             filters={filters}
