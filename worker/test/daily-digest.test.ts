@@ -147,5 +147,14 @@ describe("Telegram Daily Digest", () => {
     assert.ok(capturedBody);
     assert.equal((capturedBody as Record<string, unknown>).parse_mode, "HTML");
     assert.ok((capturedBody as Record<string, unknown>).reply_markup);
+
+    // Weekly (7-day) digest includes the 5-day-old listing r1 as new and formats weekly heading
+    const weeklyMetrics = await computeDailyDigestMetrics(db, now, 7);
+    assert.equal(weeklyMetrics.periodDays, 7);
+    assert.equal(weeklyMetrics.platforms[1]!.added, 1); // r1 was 5 days ago
+    const weeklyFormatted = formatDailyDigestHtml(weeklyMetrics);
+    assert.match(weeklyFormatted.html, /Недельный дайджест/);
+    assert.match(weeklyFormatted.html, /По площадкам \(7д\)/);
+    assert.match(weeklyFormatted.html, /нетто \+1/);
   });
 });

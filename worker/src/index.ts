@@ -13,8 +13,9 @@ import {
   handlePostDailyDigest,
   handlePostInternalIngest,
   handlePostRebuildSnapshots,
+  handlePostWeeklyDigest,
 } from "./routes/internal.js";
-import { sendDailyDigest } from "./notifications/daily-digest.js";
+import { sendDailyDigest, sendWeeklyDigest } from "./notifications/daily-digest.js";
 import {
   handleDeleteWatchlist,
   handleGetWatchlist,
@@ -51,6 +52,9 @@ export async function handleRequest(request: Request, env: WorkerEnv): Promise<R
     }
     if (pathname === "/internal/daily-digest" && request.method === "POST") {
       return handlePostDailyDigest(env);
+    }
+    if (pathname === "/internal/weekly-digest" && request.method === "POST") {
+      return handlePostWeeklyDigest(env);
     }
     return jsonResponse({ error: "not_found" }, 404);
   }
@@ -129,10 +133,12 @@ export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     return handleRequest(request, env);
   },
-  async scheduled(_controller: ScheduledController, env: WorkerEnv, ctx: ExecutionContext): Promise<void> {
+  async scheduled(controller: ScheduledController, env: WorkerEnv, ctx: ExecutionContext): Promise<void> {
+    const task =
+      controller.cron === "0 7 * * 0" ? sendWeeklyDigest(env) : sendDailyDigest(env);
     ctx.waitUntil(
-      sendDailyDigest(env).catch((err) => {
-        console.error("[daily-digest] scheduled run failed:", err);
+      task.catch((err) => {
+        console.error(`[digest] scheduled run (${controller.cron}) failed:`, err);
       }),
     );
   },

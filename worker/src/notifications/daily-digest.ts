@@ -50,6 +50,7 @@ export interface TopDropDigestItem {
 
 export interface DailyDigestMetrics {
   readonly generatedAt: string;
+  readonly periodDays: 1 | 7;
   readonly flatsActive: number;
   readonly flatsMedianPpsm: number | null;
   readonly platforms: readonly PlatformDigestStats[];
@@ -105,8 +106,11 @@ function padLeft(s: string, len: number): string {
 export async function computeDailyDigestMetrics(
   db: D1Database,
   nowIso: string = new Date().toISOString(),
+  periodDays: 1 | 7 = 1,
 ): Promise<DailyDigestMetrics> {
-  const sinceIso = new Date(new Date(nowIso).getTime() - 24 * 3600_000).toISOString();
+  const sinceIso = new Date(
+    new Date(nowIso).getTime() - periodDays * 24 * 3600_000,
+  ).toISOString();
 
   const [activeRes, closedRes, priceRes] = await Promise.all([
     db
@@ -216,6 +220,7 @@ export async function computeDailyDigestMetrics(
     roomMap.get(roomBucket(row.rooms))!.closed++;
   }
 
+  const topDropsLimit = periodDays === 7 ? 5 : 3;
   const topDrops: TopDropDigestItem[] = [];
   for (const row of priceRes.results) {
     const src: ListingSource = row.source === "realt" ? "realt" : "kufar";
@@ -232,7 +237,7 @@ export async function computeDailyDigestMetrics(
     if (isDrop) {
       platMap[src].drops++;
       roomMap.get(roomBucket(row.rooms))!.drops++;
-      if (topDrops.length < 3) {
+      if (topDrops.length < topDropsLimit) {
         topDrops.push({
           rooms: row.rooms,
           area_total: row.area_total,
@@ -252,6 +257,7 @@ export async function computeDailyDigestMetrics(
 
   return {
     generatedAt: nowIso,
+    periodDays,
     flatsActive,
     flatsMedianPpsm: median(flatsPpsm),
     platforms: [
@@ -281,7 +287,12 @@ export function formatDailyDigestHtml(metrics: DailyDigestMetrics): {
   html: string;
   replyMarkup: TelegramReplyMarkup;
 } {
-  const dateLabel = formatMinskDate(metrics.generatedAt);
+  const isWeekly = metrics.periodDays === 7;
+  const periodTag = isWeekly ? "7д" : "24ч";
+  const endDateLabel = formatMinskDate(metrics.generatedAt);
+  const startDateLabel = formatMinskDate(
+    new Date(new Date(metrics.generatedAt).getTime() - 7 * 24 * 3600_000).toISOString(),
+  );
   const ppsmStr =
     metrics.flatsMedianPpsm !== null ? `$${fmtSpaceInt(metrics.flatsMedianPpsm)}/м²` : "—";
 
@@ -301,7 +312,7 @@ export function formatDailyDigestHtml(metrics: DailyDigestMetrics): {
 
   const extraLines: string[] = [];
   if (metrics.topDrops.length > 0) {
-    extraLines.push("📉 <b>Топ снижений (24ч):</b>");
+    extraLines.push(`📉 <b>Топ снижений (${periodTag}):</b>`);
     for (const d of metrics.topDrops) {
       const portal = d.source === "realt" ? "Realt.by" : "Kufar";
       const pct = d.delta_pct.toFixed(1);
@@ -310,7 +321,7 @@ export function formatDailyDigestHtml(metrics: DailyDigestMetrics): {
       );
     }
   } else {
-    extraLines.push("📉 <b>Топ снижений (24ч):</b> пока нет снижений");
+    extraLines.push(`📉 <b>Топ снижений (${periodTag}):</b> пока нет снижений`);
   }
 
   const bizPpsm =
@@ -319,11 +330,20 @@ export function formatDailyDigestHtml(metrics: DailyDigestMetrics): {
     `🏢 <b>Бизнес-апарты</b> (${fmtSpaceInt(metrics.biz.active)} · ${bizPpsm}): +${metrics.biz.added} нов · 📉${metrics.biz.drops} / 📈${metrics.biz.raises} · 🏁${metrics.biz.closed} снято`,
   );
 
+  const heading = isWeekly
+    ? `📆 <b>Минск · Недельный дайджест (${startDateLabel} – ${endDateLabel})</b>`
+    : `📊 <b>Минск · Дайджест за ${endDateLabel}</b>`;
+
+  const totalNew = metrics.platforms.reduce((s, p) => s + p.added, 0);
+  const totalClosed = metrics.platforms.reduce((s, p) => s + p.closed, 0);
+  const netDelta = totalNew - totalClosed;
+  const netStr = isWeekly ? ` · нетто ${netDelta >= 0 ? "+" : ""}${netDelta}` : "";
+
   const html = [
-    `📊 <b>Минск · Дайджест за ${dateLabel}</b>`,
-    `Квартиры: <b>${fmtSpaceInt(metrics.flatsActive)}</b> · мед. <b>${ppsmStr}</b>`,
+    heading,
+    `Квартиры: <b>${fmtSpaceInt(metrics.flatsActive)}</b> · мед. <b>${ppsmStr}</b>${netStr}`,
     "",
-    `<blockquote><b>По площадкам (24ч)</b>\n${platLines.join("\n")}</blockquote>`,
+    `<blockquote><b>По площадкам (${periodTag})</b>\n${platLines.join("\n")}</blockquote>`,
     `<pre>${roomTable}</pre>`,
     `<blockquote expandable>${extraLines.join("\n")}</blockquote>`,
   ].join("\n");
@@ -335,21 +355,38 @@ export function formatDailyDigestHtml(metrics: DailyDigestMetrics): {
   return { html, replyMarkup };
 }
 
-export async function sendDailyDigest(
+export async function sendDigest(
   env: WorkerEnv,
+  periodDays: 1 | 7 = 1,
   fetcher: typeof fetch = fetch,
   nowIso?: string,
 ): Promise<{ sent: boolean; skippedUnconfigured: boolean; metrics: DailyDigestMetrics }> {
-  const metrics = await computeDailyDigestMetrics(env.DB, nowIso);
+  const metrics = await computeDailyDigestMetrics(env.DB, nowIso, periodDays);
   const botToken = env.TELEGRAM_BOT_TOKEN?.trim();
   const chatId = env.TELEGRAM_CHAT_ID?.trim();
 
   if (!botToken || !chatId) {
-    console.log("[daily-digest] telegram unconfigured; skipping daily digest");
+    console.log(`[digest:${periodDays}d] telegram unconfigured; skipping digest`);
     return { sent: false, skippedUnconfigured: true, metrics };
   }
 
   const { html, replyMarkup } = formatDailyDigestHtml(metrics);
   const sent = await sendTelegramMessage(botToken, chatId, html, fetcher, replyMarkup);
   return { sent, skippedUnconfigured: false, metrics };
+}
+
+export async function sendDailyDigest(
+  env: WorkerEnv,
+  fetcher: typeof fetch = fetch,
+  nowIso?: string,
+): Promise<{ sent: boolean; skippedUnconfigured: boolean; metrics: DailyDigestMetrics }> {
+  return sendDigest(env, 1, fetcher, nowIso);
+}
+
+export async function sendWeeklyDigest(
+  env: WorkerEnv,
+  fetcher: typeof fetch = fetch,
+  nowIso?: string,
+): Promise<{ sent: boolean; skippedUnconfigured: boolean; metrics: DailyDigestMetrics }> {
+  return sendDigest(env, 7, fetcher, nowIso);
 }

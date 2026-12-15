@@ -15,5 +15,5 @@ database_id = "e20b8595-2960-4680-9c93-091a301d83e2"
 migrations_dir = "migrations"
 
 [triggers]
-# 06:00 UTC = 09:00 Minsk time daily Telegram digest
-crons = ["0 6 * * *"]
+# 06:00 UTC = 09:00 Minsk daily digest; Sunday 07:00 UTC = 10:00 Minsk weekly digest
+crons = ["0 6 * * *", "0 7 * * 0"]
