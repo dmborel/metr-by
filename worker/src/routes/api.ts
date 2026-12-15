@@ -1,4 +1,4 @@
-import { AllSnapshotKeySchema } from "@metr-by/shared";
+import { ANALYTICS_SNAPSHOT_KEY, AllSnapshotKeySchema } from "@metr-by/shared";
 import { jsonResponse, type WorkerEnv } from "../env.js";
 
 const SNAPSHOT_CACHE_CONTROL = "public, max-age=21600";
@@ -75,6 +75,32 @@ export async function handleGetSnapshot(
 
   if (!row) {
     return jsonResponse({ error: "snapshot_not_found" }, 404);
+  }
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": SNAPSHOT_CACHE_CONTROL,
+    "X-Snapshot-Updated-At": row.updated_at,
+  };
+
+  if (row.body.startsWith("gz:")) {
+    const gzipBytes = decodeBase64Bytes(row.body.slice(3));
+    const jsonBody = await gunzipBytesToText(gzipBytes);
+    return new Response(jsonBody, { status: 200, headers });
+  }
+
+  return new Response(row.body, { status: 200, headers });
+}
+
+export async function handleGetAnalytics(env: WorkerEnv): Promise<Response> {
+  const row = await env.DB.prepare(`SELECT body, updated_at FROM snapshots WHERE key = ?`)
+    .bind(ANALYTICS_SNAPSHOT_KEY)
+    .first<{ body: string; updated_at: string }>();
+
+  if (!row) {
+    return jsonResponse({ error: "analytics_not_found" }, 404, {
+      "Cache-Control": "no-store",
+    });
   }
 
   const headers: Record<string, string> = {

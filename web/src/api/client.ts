@@ -1,6 +1,8 @@
 import {
+  AnalyticsPayloadSchema,
   decodeColumnarSnapshot,
   kufarThumbUrl,
+  type AnalyticsPayload,
   type ColumnarSnapshot,
   type GeocodeResponse,
   type ListingSource,
@@ -162,4 +164,22 @@ export async function fetchGeocodeSuggestions(
     return { suggestions: [], degraded: true };
   }
   return (await res.json()) as GeocodeResponse;
+}
+
+export type AnalyticsFetchResult =
+  | { readonly status: "ok"; readonly data: AnalyticsPayload }
+  | { readonly status: "empty" };
+
+export async function fetchAnalytics(
+  fetcher: typeof fetch = fetch,
+): Promise<AnalyticsFetchResult> {
+  const res = await fetcher("/api/analytics");
+  if (res.status === 404) {
+    return { status: "empty" };
+  }
+  if (!res.ok) {
+    throw new Error(`Analytics failed (${res.status})`);
+  }
+  const parsed = AnalyticsPayloadSchema.parse(await res.json());
+  return { status: "ok", data: parsed };
 }

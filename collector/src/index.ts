@@ -26,6 +26,7 @@ import { verifyTier2Pairs } from "./dedup/tier2.js";
 import { buildClusters } from "./dedup/cluster.js";
 import { buildAllSnapshots } from "./analytics/snapshots.js";
 import { analyzeShortlistedDeals } from "./analytics/gemini.js";
+import { runAnalyticsSync } from "./analytics/sync.js";
 import { WorkerClient } from "./sinks/worker-client.js";
 import {
   createWarehouseSink,
@@ -58,6 +59,14 @@ function computePeerMedianPpsm(items: readonly RawFetchedAd[]): Map<string, numb
 
 async function main(): Promise<void> {
   const config = parseCollectorConfig();
+
+  if (config.mode === "analytics") {
+    const res = await runAnalyticsSync(config);
+    console.log(
+      `[analytics-sync] as_of=${res.payload.as_of_date} bytes=${res.bytes} pushed=${res.pushed}`,
+    );
+    return;
+  }
   const startedAt = new Date().toISOString();
   const snapshotDate = startedAt.slice(0, 10);
   const runId = `${startedAt.replace(/[:.]/g, "-")}-${config.mode}`;

@@ -6,11 +6,17 @@ import {
   handleAuthLogout,
   isOAuthEnabled,
 } from "./auth/microsoft.js";
-import { handleGetListing, handleGetSnapshot, handleProxyImage } from "./routes/api.js";
+import {
+  handleGetAnalytics,
+  handleGetListing,
+  handleGetSnapshot,
+  handleProxyImage,
+} from "./routes/api.js";
 import { handleGeocode } from "./routes/geocode.js";
 import {
   handleGetInternalState,
   handlePostDailyDigest,
+  handlePostInternalAnalytics,
   handlePostInternalIngest,
   handlePostRebuildSnapshots,
   handlePostWeeklyDigest,
@@ -56,6 +62,9 @@ export async function handleRequest(request: Request, env: WorkerEnv): Promise<R
     if (pathname === "/internal/weekly-digest" && request.method === "POST") {
       return handlePostWeeklyDigest(env);
     }
+    if (pathname === "/internal/analytics" && request.method === "POST") {
+      return handlePostInternalAnalytics(request, env);
+    }
     return jsonResponse({ error: "not_found" }, 404);
   }
 
@@ -100,6 +109,10 @@ export async function handleRequest(request: Request, env: WorkerEnv): Promise<R
   if (pathname.startsWith("/api/watchlist/") && request.method === "DELETE") {
     const id = decodeURIComponent(pathname.slice("/api/watchlist/".length));
     return handleDeleteWatchlist(id, request, env);
+  }
+
+  if (pathname === "/api/analytics" && request.method === "GET") {
+    return handleGetAnalytics(env);
   }
 
   if (pathname.startsWith("/api/snapshot/") && request.method === "GET") {

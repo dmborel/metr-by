@@ -8,6 +8,7 @@ Minsk Real Estate Analytics & Deal Finder (`https://github.com/dmborel/metr-by.g
 - **Always confirm before deploying or pushing:** Never run `git push origin main`, `wrangler deploy`, remote D1 migrations, or destructive GCP changes without explicit user confirmation.
 - **Respect Kufar API politeness & compliance:** Send browser `User-Agent`, `Origin: https://re.kufar.by`, `Referer: https://re.kufar.by/`, `Accept-Encoding: gzip`; throttle `~1 req/sec` with jitter; never bypass WAFs or CAPTCHAs. *(Verified: GCP Cloud Run `europe-north1` and `us-central1` receive HTTP 403 from `api.kufar.by` due to GCP ASN blocking; run `collector/` locally or on a non-blocked host.)*
 - **Keep Git commits clean:** Never commit `node_modules/`, `dist/`, `.wrangler/`, `data/`, `.env`, or `.dev.vars`.
+- **UI, Design Mockups & Copy:** Before editing `web/`, creating HTML design mockups, or writing Telegram UI copy, read `docs/design/ui-guidelines.md` and `.agents/skills/ui-sdk/SKILL.md` (strict `ui-sdk` primitives, Russian UI copy, mobile-first `672px` layout, lightweight inline SVG charts).
 
 ## Locked-In Stack & Architecture
 - **Monorepo (npm workspaces, strict TypeScript):**

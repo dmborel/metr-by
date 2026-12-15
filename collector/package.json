@@ -7,7 +7,8 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "tsc -p tsconfig.json && node --test dist/test/*.test.js",
-    "collect": "tsc -p tsconfig.json && node dist/src/index.js"
+    "collect": "tsc -p tsconfig.json && node dist/src/index.js",
+    "sync:analytics": "tsc -p tsconfig.json && node dist/src/index.js --mode=analytics"
   },
   "dependencies": {
     "@google-cloud/bigquery": "7.9.3",

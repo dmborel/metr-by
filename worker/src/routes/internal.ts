@@ -1,4 +1,10 @@
-import { IngestChunkRequestSchema, type InternalStateResponse } from "@metr-by/shared";
+import {
+  ANALYTICS_SNAPSHOT_KEY,
+  AnalyticsPayloadSchema,
+  IngestChunkRequestSchema,
+  type AnalyticsSyncResponse,
+  type InternalStateResponse,
+} from "@metr-by/shared";
 import { ingestChunk } from "../db/ingest.js";
 import { rebuildSnapshotsFromD1 } from "../db/snapshots.js";
 import { sendDailyDigest, sendWeeklyDigest } from "../notifications/daily-digest.js";
@@ -99,4 +105,44 @@ export async function handlePostWeeklyDigest(env: WorkerEnv): Promise<Response> 
     },
     200,
   );
+}
+
+export async function handlePostInternalAnalytics(
+  request: Request,
+  env: WorkerEnv,
+): Promise<Response> {
+  let raw: unknown;
+  try {
+    raw = await request.json();
+  } catch {
+    return jsonResponse({ error: "invalid_json" }, 400);
+  }
+
+  const parsed = AnalyticsPayloadSchema.safeParse(raw);
+  if (!parsed.success) {
+    return jsonResponse(
+      {
+        error: "validation_failed",
+        issues: parsed.error.issues.slice(0, 10),
+      },
+      400,
+    );
+  }
+
+  const body = JSON.stringify(parsed.data);
+  const updatedAt = new Date().toISOString();
+  await env.DB.prepare(
+    `INSERT OR REPLACE INTO snapshots (key, body, updated_at) VALUES (?, ?, ?)`,
+  )
+    .bind(ANALYTICS_SNAPSHOT_KEY, body, updatedAt)
+    .run();
+
+  const response: AnalyticsSyncResponse = {
+    ok: true,
+    key: ANALYTICS_SNAPSHOT_KEY,
+    as_of_date: parsed.data.as_of_date,
+    updated_at: updatedAt,
+    bytes: new TextEncoder().encode(body).byteLength,
+  };
+  return jsonResponse(response, 200);
 }

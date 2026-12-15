@@ -1,7 +1,10 @@
 import { gzipSync } from "node:zlib";
 import {
+  AnalyticsSyncResponseSchema,
   IngestChunkResponseSchema,
   InternalStateResponseSchema,
+  type AnalyticsPayload,
+  type AnalyticsSyncResponse,
   type IngestChunkRequest,
   type IngestChunkResponse,
   type InternalStateResponse,
@@ -167,5 +170,18 @@ export class WorkerClient {
       snapshotsUpdated,
       listingsInactivated,
     };
+  }
+
+  async postAnalytics(payload: AnalyticsPayload): Promise<AnalyticsSyncResponse> {
+    const res = await this.fetchWithRetry(`${this.baseUrl}/internal/analytics`, {
+      method: "POST",
+      headers: this.authHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const text = (await res.text()).slice(0, 300);
+      throw new Error(`POST /internal/analytics failed with HTTP ${res.status}: ${text}`);
+    }
+    return AnalyticsSyncResponseSchema.parse(await res.json());
   }
 }

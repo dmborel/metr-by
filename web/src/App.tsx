@@ -11,9 +11,15 @@ import {
   type FilterState,
 } from "./state/filters.js";
 import { useWatchlist } from "./state/useWatchlist.js";
-import { HeaderBar } from "./components/HeaderBar.js";
+import { HeaderBar, type AppViewMode } from "./components/HeaderBar.js";
 import { MetricStrip } from "./components/MetricStrip.js";
 import { DealList } from "./components/DealList.js";
+
+const AnalyticsView = lazy(() =>
+  import("./components/analytics/AnalyticsView.js").then((m) => ({
+    default: m.AnalyticsView,
+  })),
+);
 
 const FiltersSheet = lazy(() =>
   import("./components/FiltersSheet.js").then((m) => ({ default: m.FiltersSheet })),
@@ -32,6 +38,7 @@ export interface AppProps {
 }
 
 export function App({ fetcher }: AppProps) {
+  const [view, setView] = useState<AppViewMode>("list");
   const [allRows, setAllRows] = useState<readonly SnapshotRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -92,6 +99,8 @@ export function App({ fetcher }: AppProps) {
   return (
     <div className="shell">
       <HeaderBar
+        view={view}
+        onViewChange={setView}
         totalActive={displayRows.length}
         allRows={allRows}
         filters={filters}
@@ -107,29 +116,37 @@ export function App({ fetcher }: AppProps) {
         fetcher={fetcher}
       />
 
-      <MetricStrip metrics={metrics} />
-
-      {loading ? (
-        <div className="empty-state">Загрузка объявлений Минска…</div>
-      ) : loadError ? (
-        <div className="empty-state">
-          <div>{loadError}</div>
-          <button
-            type="button"
-            className="link-btn"
-            onClick={() => setReloadNonce((n) => n + 1)}
-          >
-            Повторить
-          </button>
-        </div>
+      {view === "trends" ? (
+        <Suspense fallback={<div className="empty-state">Загрузка аналитики рынка Минска…</div>}>
+          <AnalyticsView fetcher={fetcher} />
+        </Suspense>
       ) : (
-        <DealList
-          rows={displayRows}
-          visibleCount={visibleCount}
-          onLoadMore={() => setVisibleCount((c) => c + PAGE_SIZE)}
-          onSelect={(row) => setSelectedAdId(row.ad_id)}
-          onReset={handleReset}
-        />
+        <>
+          <MetricStrip metrics={metrics} />
+
+          {loading ? (
+            <div className="empty-state">Загрузка объявлений Минска…</div>
+          ) : loadError ? (
+            <div className="empty-state">
+              <div>{loadError}</div>
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => setReloadNonce((n) => n + 1)}
+              >
+                Повторить
+              </button>
+            </div>
+          ) : (
+            <DealList
+              rows={displayRows}
+              visibleCount={visibleCount}
+              onLoadMore={() => setVisibleCount((c) => c + PAGE_SIZE)}
+              onSelect={(row) => setSelectedAdId(row.ad_id)}
+              onReset={handleReset}
+            />
+          )}
+        </>
       )}
 
       <Suspense fallback={null}>

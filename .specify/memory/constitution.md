@@ -1,16 +1,9 @@
 <!--
 Sync Impact Report
-- Version change: template (unversioned) → 1.0.0 (initial ratification)
-- Modified principles:
-  - [PRINCIPLE_1_NAME] → I. Container-Only Toolchain
-  - [PRINCIPLE_2_NAME] → II. Strict TypeScript & Shared Contracts
-  - [PRINCIPLE_3_NAME] → III. Local-First, Cloud-Ready
-  - [PRINCIPLE_4_NAME] → IV. Free-Tier & Budget Discipline
-  - [PRINCIPLE_5_NAME] → V. Verification & Safe Deploys
-- Added sections:
-  - Technology Stack & Operational Constraints
-  - Development Workflow & Quality Gates
-- Removed sections: None
+- Version change: 1.0.0 → 1.1.0
+- Added constraints under Technology Stack & Operational Constraints:
+  - Frontend UI Primitives (`ui-sdk`)
+  - UI Language & Mobile-First Visualization (Russian UI copy, lightweight inline SVG charts)
 - Follow-up TODOs: None
 -->
 
@@ -56,6 +49,15 @@ confirmation.
   Static Assets for `worker` and `web`; GCP GCS + BigQuery for historical warehousing.
 - **Data Collection Compliance:** External requests MUST be politely throttled and MUST NOT bypass
   WAFs, rate limits, or CAPTCHAs.
+- **Frontend UI Primitives (`ui-sdk`):** Interactive controls in `web/` MUST use `@ui-sdk/react`
+  subpath entries (and standalone HTML design artifacts MUST load pinned
+  `https://ui-sdk.dev/web@<version>.js` + `.css`) styled via `[data-slot]` and state attributes;
+  contributors MUST NOT hand-roll ARIA widgets shipped by `ui-sdk`. Mobile `<Drawer>` components
+  MUST set `driver="pointer"` for iOS Safari compatibility.
+- **UI Language & Mobile-First Visualization:** All user-facing interface copy (Web UI, HTML design
+  mockups, and Telegram notifications) MUST be in Russian. Layouts MUST remain mobile-first
+  (`max-width: 672px`, no horizontal overflow on 375px screens) with lightweight, zero-dependency
+  inline SVG charts.
 
 ## Development Workflow & Quality Gates
 
@@ -79,4 +81,4 @@ introduced complexity MUST be explicitly justified against them.
 - **Runtime Guidance:** Operational workspace rules and command guardrails are maintained in
   `AGENTS.md` and MUST remain aligned with this constitution.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-06 | **Last Amended**: 2026-12-06
+**Version**: 1.1.0 | **Ratified**: 2026-12-06 | **Last Amended**: 2026-12-15

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT_WAREHOUSE_DIR = resolve(__dirname, "../../../data/warehouse");
 
-export type CollectorMode = "inc" | "full" | "rent";
+export type CollectorMode = "inc" | "full" | "rent" | "analytics";
 
 export type CollectorSource = "all" | "kufar" | "realt";
 
@@ -17,6 +17,7 @@ export interface CollectorConfig {
   readonly skipAi: boolean;
   readonly skipImages: boolean;
   readonly dryRun: boolean;
+  readonly localFixture: boolean;
   readonly workerUrl: string;
   readonly internalIngestToken: string;
   readonly warehouseSink: WarehouseSinkType;
@@ -24,6 +25,7 @@ export interface CollectorConfig {
   readonly gcpProjectId: string | null;
   readonly gcsStagingBucket: string | null;
   readonly bqDataset: string;
+  readonly bqLocation: string;
   readonly geminiApiKey: string | null;
 }
 
@@ -37,22 +39,23 @@ export function parseCollectorConfig(
   let skipAi = false;
   let skipImages = false;
   let dryRun = false;
+  let localFixture = false;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg.startsWith("--mode=")) {
       const val = arg.slice("--mode=".length);
-      if (val === "inc" || val === "full" || val === "rent") {
+      if (val === "inc" || val === "full" || val === "rent" || val === "analytics") {
         mode = val;
       } else {
-        throw new Error(`Invalid --mode value: ${val}. Expected inc | full | rent.`);
+        throw new Error(`Invalid --mode value: ${val}. Expected inc | full | rent | analytics.`);
       }
     } else if (arg === "--mode" && argv[i + 1]) {
       const val = argv[++i]!;
-      if (val === "inc" || val === "full" || val === "rent") {
+      if (val === "inc" || val === "full" || val === "rent" || val === "analytics") {
         mode = val;
       } else {
-        throw new Error(`Invalid --mode value: ${val}. Expected inc | full | rent.`);
+        throw new Error(`Invalid --mode value: ${val}. Expected inc | full | rent | analytics.`);
       }
     } else if (arg.startsWith("--source=")) {
       const val = arg.slice("--source=".length);
@@ -86,6 +89,8 @@ export function parseCollectorConfig(
       skipImages = true;
     } else if (arg === "--dry-run") {
       dryRun = true;
+    } else if (arg === "--local-fixture") {
+      localFixture = true;
     }
   }
 
@@ -102,6 +107,7 @@ export function parseCollectorConfig(
     skipAi,
     skipImages,
     dryRun,
+    localFixture,
     workerUrl: (env.WORKER_URL ?? "http://127.0.0.1:8787").replace(/\/+$/, ""),
     internalIngestToken: env.INTERNAL_INGEST_TOKEN ?? "local-dev-token",
     warehouseSink,
@@ -109,6 +115,7 @@ export function parseCollectorConfig(
     gcpProjectId: env.GCP_PROJECT_ID?.trim() || null,
     gcsStagingBucket: env.GCS_STAGING_BUCKET?.trim() || null,
     bqDataset: env.BQ_DATASET?.trim() || "metr_by",
+    bqLocation: env.BQ_LOCATION?.trim() || "europe-north1",
     geminiApiKey: env.GEMINI_API_KEY?.trim() || null,
   };
 }
