@@ -10,9 +10,11 @@ import { handleGetListing, handleGetSnapshot, handleProxyImage } from "./routes/
 import { handleGeocode } from "./routes/geocode.js";
 import {
   handleGetInternalState,
+  handlePostDailyDigest,
   handlePostInternalIngest,
   handlePostRebuildSnapshots,
 } from "./routes/internal.js";
+import { sendDailyDigest } from "./notifications/daily-digest.js";
 import {
   handleDeleteWatchlist,
   handleGetWatchlist,
@@ -46,6 +48,9 @@ export async function handleRequest(request: Request, env: WorkerEnv): Promise<R
     }
     if (pathname === "/internal/rebuild-snapshots" && request.method === "POST") {
       return handlePostRebuildSnapshots(env);
+    }
+    if (pathname === "/internal/daily-digest" && request.method === "POST") {
+      return handlePostDailyDigest(env);
     }
     return jsonResponse({ error: "not_found" }, 404);
   }
@@ -123,5 +128,12 @@ export async function handleRequest(request: Request, env: WorkerEnv): Promise<R
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     return handleRequest(request, env);
+  },
+  async scheduled(_controller: ScheduledController, env: WorkerEnv, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(
+      sendDailyDigest(env).catch((err) => {
+        console.error("[daily-digest] scheduled run failed:", err);
+      }),
+    );
   },
 };

@@ -125,22 +125,33 @@ export function formatDigestAlertHtml(events: readonly WatchlistAlertEvent[]): s
   return lines.join("\n");
 }
 
+export interface TelegramReplyMarkup {
+  readonly inline_keyboard: ReadonlyArray<
+    ReadonlyArray<{ readonly text: string; readonly url: string }>
+  >;
+}
+
 export async function sendTelegramMessage(
   botToken: string,
   chatId: string,
   htmlText: string,
   fetcher: typeof fetch = fetch,
+  replyMarkup?: TelegramReplyMarkup,
 ): Promise<boolean> {
   const url = `https://api.telegram.org/bot${botToken}/sendMessage`;
+  const payload: Record<string, unknown> = {
+    chat_id: chatId,
+    text: htmlText,
+    parse_mode: "HTML",
+    disable_web_page_preview: true,
+  };
+  if (replyMarkup) {
+    payload.reply_markup = replyMarkup;
+  }
   const res = await fetcher(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      chat_id: chatId,
-      text: htmlText,
-      parse_mode: "HTML",
-      disable_web_page_preview: true,
-    }),
+    body: JSON.stringify(payload),
   });
 
   if (!res.ok) {
