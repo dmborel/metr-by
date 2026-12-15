@@ -16,4 +16,4 @@ migrations_dir = "migrations"
 
 [triggers]
 # 06:00 UTC = 09:00 Minsk daily digest; Sunday 07:00 UTC = 10:00 Minsk weekly digest
-crons = ["0 6 * * *", "0 7 * * 0"]
+crons = ["0 6 * * *", "0 7 * * SUN"]

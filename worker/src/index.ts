@@ -135,7 +135,7 @@ export default {
   },
   async scheduled(controller: ScheduledController, env: WorkerEnv, ctx: ExecutionContext): Promise<void> {
     const task =
-      controller.cron === "0 7 * * 0" ? sendWeeklyDigest(env) : sendDailyDigest(env);
+      controller.cron === "0 7 * * SUN" ? sendWeeklyDigest(env) : sendDailyDigest(env);
     ctx.waitUntil(
       task.catch((err) => {
         console.error(`[digest] scheduled run (${controller.cron}) failed:`, err);
