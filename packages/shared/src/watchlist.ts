@@ -2,6 +2,7 @@ import { z } from "zod";
 import { haversineMeters } from "./metro.js";
 
 export const DEFAULT_WATCHLIST_RADIUS_M = 75;
+export const DEFAULT_AREA_WATCHLIST_RADIUS_M = 350;
 export const MIN_WATCHLIST_RADIUS_M = 10;
 export const MAX_WATCHLIST_RADIUS_M = 500;
 
@@ -61,6 +62,7 @@ export type DeleteWatchlistResponse = z.infer<typeof DeleteWatchlistResponseSche
 
 export interface WatchlistMatchCandidate {
   readonly address: string | null;
+  readonly apartment_complex?: string | null;
   readonly yandex_building_key: string | null;
   readonly lat: number | null;
   readonly lon: number | null;
@@ -211,11 +213,38 @@ export function normalizeMinskAddress(address: string | null | undefined): Norma
   };
 }
 
+const COMPLEX_NOISE_TOKENS = new Set([
+  "жк",
+  "жилой",
+  "комплекс",
+  "квартал",
+  "микрорайон",
+  "мкр",
+  "м-н",
+]);
+
+function normalizeComplexName(raw: string | null | undefined): string {
+  if (!raw) return "";
+  const cleaned = raw
+    .toLowerCase()
+    .replace(/ё/g, "е")
+    .replace(/[«»"'()]/g, " ")
+    .replace(/[.,;]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "";
+  return cleaned
+    .split(" ")
+    .filter((t) => t.length > 0 && !COMPLEX_NOISE_TOKENS.has(t))
+    .join(" ")
+    .trim();
+}
+
 /**
  * Matches a listing against a watched address using 3 ordered tiers:
  * 1. Exact `yandex_building_key` match (when both present)
- * 2. Normalized Minsk street + house/corps match (or street-only when `watch.house_norm === null`)
- * 3. Geo proximity fallback within `watch.radius_m` meters (default 75 m)
+ * 2. Normalized Minsk street + house/corps match (or street / apartment_complex match when `watch.house_norm === null`)
+ * 3. Geo proximity fallback within `watch.radius_m` meters (default 75 m for buildings, 350 m for areas/complexes)
  */
 export function matchesWatchedAddress(
   listing: WatchlistMatchCandidate,
@@ -235,7 +264,23 @@ export function matchesWatchedAddress(
     return true;
   }
 
-  // Tier 2: normalized street + house/corps (or street-only if watch.house_norm is null)
+  // Tier 2a: residential complex (ЖК) match when watching a complex/area (house_norm === null)
+  if (watch.house_norm === null && watch.street_norm) {
+    const watchComplex = normalizeComplexName(watch.street_norm);
+    if (watchComplex) {
+      if (listing.apartment_complex && normalizeComplexName(listing.apartment_complex) === watchComplex) {
+        return true;
+      }
+      if (listing.address) {
+        const firstSeg = listing.address.split(",")[0];
+        if (firstSeg && normalizeComplexName(firstSeg) === watchComplex) {
+          return true;
+        }
+      }
+    }
+  }
+
+  // Tier 2b: normalized street + house/corps (or street-only if watch.house_norm is null)
   if (watch.street_norm && (preNormalized || listing.address)) {
     const norm = preNormalized ?? normalizeMinskAddress(listing.address);
     if (norm.street_norm && norm.street_norm === watch.street_norm) {

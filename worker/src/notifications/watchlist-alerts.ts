@@ -25,6 +25,7 @@ interface ListingRowFallback {
   readonly source: "kufar" | "realt";
   readonly ad_link: string;
   readonly address: string | null;
+  readonly apartment_complex?: string | null;
   readonly yandex_building_key: string | null;
   readonly lat: number | null;
   readonly lon: number | null;
@@ -60,7 +61,7 @@ async function lookupListingsBatch(
     const batch = adIds.slice(i, i + BATCH_SIZE);
     const res = await db
       .prepare(
-        `SELECT ad_id, source, ad_link, address, yandex_building_key, lat, lon,
+        `SELECT ad_id, source, ad_link, address, apartment_complex, yandex_building_key, lat, lon,
                 rooms, area_total, floor, total_floors, price_usd
          FROM listings
          WHERE ad_id IN (SELECT value FROM json_each(?))`,

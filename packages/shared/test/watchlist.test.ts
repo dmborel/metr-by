@@ -155,6 +155,59 @@ describe("matchesWatchedAddress", () => {
     );
   });
 
+  it("matches residential complex (ЖК) watches via apartment_complex and address prefix", () => {
+    const complexWatch = {
+      street_norm: "променад",
+      house_norm: null,
+      yandex_building_key: null,
+      lat: 53.935441,
+      lon: 27.469747,
+      radius_m: 350,
+    };
+
+    assert.equal(
+      matchesWatchedAddress(
+        {
+          address: "Ильянская ул, 16, Минск",
+          apartment_complex: "ЖК Променад",
+          yandex_building_key: null,
+          lat: 53.936,
+          lon: 27.4671,
+        },
+        complexWatch,
+      ),
+      true,
+    );
+
+    assert.equal(
+      matchesWatchedAddress(
+        {
+          address: "ЖК Променад, микрорайон Ржавец, Минск",
+          apartment_complex: null,
+          yandex_building_key: null,
+          lat: null,
+          lon: null,
+        },
+        complexWatch,
+      ),
+      true,
+    );
+
+    assert.equal(
+      matchesWatchedAddress(
+        {
+          address: "Минск Княгининская ул. 10",
+          apartment_complex: null,
+          yandex_building_key: null,
+          lat: 53.9376, // ~320m away from complex pin -> inside 350m radius
+          lon: 27.4665,
+        },
+        complexWatch,
+      ),
+      true,
+    );
+  });
+
   it("validates CreateWatchlistRequestSchema bounds", () => {
     const ok = CreateWatchlistRequestSchema.safeParse({
       label: "Игоря Лученка ул, 22",

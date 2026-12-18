@@ -1,4 +1,5 @@
 import {
+  DEFAULT_AREA_WATCHLIST_RADIUS_M,
   DEFAULT_WATCHLIST_RADIUS_M,
   normalizeMinskAddress,
   type CreateWatchlistRequest,
@@ -70,7 +71,9 @@ export async function createWatchlistItem(
     yandex_building_key: input.yandex_building_key ?? null,
     lat: input.lat ?? null,
     lon: input.lon ?? null,
-    radius_m: input.radius_m ?? DEFAULT_WATCHLIST_RADIUS_M,
+    radius_m:
+      input.radius_m ??
+      (houseNorm === null ? DEFAULT_AREA_WATCHLIST_RADIUS_M : DEFAULT_WATCHLIST_RADIUS_M),
     created_at: new Date().toISOString(),
   };
 
