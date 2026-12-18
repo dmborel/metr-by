@@ -174,6 +174,7 @@ export async function ingestChunk(
         list_time = excluded.list_time,
         last_seen_at = excluded.last_seen_at,
         consecutive_misses = 0,
+        inactive_at = NULL,
         payload_hash = excluded.payload_hash
     `;
     await db.prepare(sql).bind(JSON.stringify(batch)).run();
@@ -339,23 +340,28 @@ export async function ingestChunk(
       .bind(...bindArgs)
       .run();
 
+    const inactivatedAt = payload.finished_at ?? new Date().toISOString();
     const inactivatedStmt =
       reconcileSource === "all"
-        ? db.prepare(
-            `UPDATE listings
-             SET status = 'inactive'
-             WHERE status = 'active'
-               AND consecutive_misses >= 3`,
-          )
+        ? db
+            .prepare(
+              `UPDATE listings
+               SET status = 'inactive',
+                   inactive_at = ?
+               WHERE status = 'active'
+                 AND consecutive_misses >= 3`,
+            )
+            .bind(inactivatedAt)
         : db
             .prepare(
               `UPDATE listings
-               SET status = 'inactive'
+               SET status = 'inactive',
+                   inactive_at = ?
                WHERE status = 'active'
                  AND source = ?
                  AND consecutive_misses >= 3`,
             )
-            .bind(reconcileSource);
+            .bind(inactivatedAt, reconcileSource);
 
     const inactivated = await inactivatedStmt.run();
     listingsInactivated = Number(inactivated.meta?.changes ?? 0);

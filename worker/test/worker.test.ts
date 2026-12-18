@@ -15,6 +15,7 @@ const MIGRATION_SQL = [
   readFileSync(resolve(__dirname, "../../migrations/0002_business_apartments.sql"), "utf8"),
   readFileSync(resolve(__dirname, "../../migrations/0003_listing_source.sql"), "utf8"),
   readFileSync(resolve(__dirname, "../../migrations/0004_watchlist.sql"), "utf8"),
+  readFileSync(resolve(__dirname, "../../migrations/0005_inactive_at.sql"), "utf8"),
 ].join("\n");
 
 /**

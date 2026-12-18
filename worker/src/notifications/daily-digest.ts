@@ -131,7 +131,7 @@ export async function computeDailyDigestMetrics(
       .prepare(
         `SELECT source, rooms, is_business_apartment
          FROM listings
-         WHERE status = 'inactive' AND last_seen_at >= ?`,
+         WHERE status = 'inactive' AND COALESCE(inactive_at, last_seen_at) >= ?`,
       )
       .bind(sinceIso)
       .all<{

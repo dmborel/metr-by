@@ -17,6 +17,7 @@ const MIGRATION_SQL = [
   readFileSync(resolve(__dirname, "../../migrations/0002_business_apartments.sql"), "utf8"),
   readFileSync(resolve(__dirname, "../../migrations/0003_listing_source.sql"), "utf8"),
   readFileSync(resolve(__dirname, "../../migrations/0004_watchlist.sql"), "utf8"),
+  readFileSync(resolve(__dirname, "../../migrations/0005_inactive_at.sql"), "utf8"),
 ].join("\n");
 
 function createInMemoryD1(): D1Database {
@@ -65,14 +66,15 @@ describe("Telegram Daily Digest", () => {
       isBiz: number,
       firstSeen: string,
       lastSeen: string,
+      inactiveAt: string | null = null,
     ) => {
       await db
         .prepare(
           `INSERT INTO listings (
              ad_id, source, ad_link, cluster_id, status, price_usd, rooms, area_total,
              is_new_build, is_business_apartment, address, subject, deal_score,
-             list_time, first_seen_at, last_seen_at, payload_hash
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'Квартира', 75, ?, ?, ?, 'h')`,
+             list_time, first_seen_at, last_seen_at, inactive_at, payload_hash
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'Квартира', 75, ?, ?, ?, ?, 'h')`,
         )
         .bind(
           id,
@@ -88,6 +90,7 @@ describe("Telegram Daily Digest", () => {
           firstSeen,
           firstSeen,
           lastSeen,
+          inactiveAt,
         )
         .run();
     };
@@ -96,8 +99,10 @@ describe("Telegram Daily Digest", () => {
     await insertListing("k1", "kufar", "active", 2, 100000, 50, 0, recent, recent);
     // Active existing Realt 1k flat (had a price drop)
     await insertListing("r1", "realt", "active", 1, 75000, 35, 0, old, recent);
-    // Closed Kufar 3k flat
+    // Closed Kufar 3k flat (legacy row without inactive_at falls back to last_seen_at)
     await insertListing("k2", "kufar", "inactive", 3, 130000, 70, 0, old, recent);
+    // Closed Realt 2k flat: last_seen_at is 30h ago (3 missed 6h runs), inactive_at is recent
+    await insertListing("r2", "realt", "inactive", 2, 110000, 55, 0, old, "2026-12-14T00:00:00.000Z", recent);
     // Active new business apartment
     await insertListing("b1", "realt", "active", 1, 60000, 40, 1, recent, recent);
 
@@ -116,6 +121,7 @@ describe("Telegram Daily Digest", () => {
     assert.equal(metrics.platforms[0]!.added, 1); // kufar
     assert.equal(metrics.platforms[0]!.closed, 1); // kufar
     assert.equal(metrics.platforms[1]!.drops, 1); // realt
+    assert.equal(metrics.platforms[1]!.closed, 1); // realt (counted via inactive_at despite 30h-old last_seen_at)
     assert.equal(metrics.biz.active, 1);
     assert.equal(metrics.biz.added, 1);
     assert.equal(metrics.topDrops.length, 1);
@@ -155,6 +161,6 @@ describe("Telegram Daily Digest", () => {
     const weeklyFormatted = formatDailyDigestHtml(weeklyMetrics);
     assert.match(weeklyFormatted.html, /Недельный дайджест/);
     assert.match(weeklyFormatted.html, /По площадкам \(7д\)/);
-    assert.match(weeklyFormatted.html, /нетто \+1/);
+    assert.match(weeklyFormatted.html, /нетто \+0/);
   });
 });
