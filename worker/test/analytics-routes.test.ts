@@ -167,10 +167,21 @@ describe("Worker Analytics Endpoints (US4)", () => {
 
     const getRes = await handleRequest(new Request("http://localhost/api/analytics"), env);
     assert.equal(getRes.status, 200);
-    assert.equal(getRes.headers.get("Cache-Control"), "public, max-age=21600");
+    assert.equal(getRes.headers.get("Cache-Control"), "private, no-cache");
+    const etag = getRes.headers.get("ETag");
+    assert.ok(etag);
     assert.ok(getRes.headers.get("X-Snapshot-Updated-At"));
     const body = (await getRes.json()) as AnalyticsPayload;
     assert.equal(body.as_of_date, "2026-12-15");
     assert.equal(body.price_index_monthly[0]?.median_ppsm, 1680);
+
+    const notModifiedRes = await handleRequest(
+      new Request("http://localhost/api/analytics", {
+        headers: { "If-None-Match": etag },
+      }),
+      env,
+    );
+    assert.equal(notModifiedRes.status, 304);
+    assert.equal(notModifiedRes.headers.get("ETag"), etag);
   });
 });

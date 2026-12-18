@@ -92,7 +92,7 @@ export async function handleGetSnapshot(
   return new Response(row.body, { status: 200, headers });
 }
 
-export async function handleGetAnalytics(env: WorkerEnv): Promise<Response> {
+export async function handleGetAnalytics(request: Request, env: WorkerEnv): Promise<Response> {
   const row = await env.DB.prepare(`SELECT body, updated_at FROM snapshots WHERE key = ?`)
     .bind(ANALYTICS_SNAPSHOT_KEY)
     .first<{ body: string; updated_at: string }>();
@@ -103,11 +103,17 @@ export async function handleGetAnalytics(env: WorkerEnv): Promise<Response> {
     });
   }
 
+  const etag = `"analytics-${row.updated_at}"`;
   const headers: Record<string, string> = {
     "Content-Type": "application/json; charset=utf-8",
-    "Cache-Control": SNAPSHOT_CACHE_CONTROL,
+    "Cache-Control": "private, no-cache",
+    ETag: etag,
     "X-Snapshot-Updated-At": row.updated_at,
   };
+
+  if (request.headers.get("If-None-Match") === etag) {
+    return new Response(null, { status: 304, headers });
+  }
 
   if (row.body.startsWith("gz:")) {
     const gzipBytes = decodeBase64Bytes(row.body.slice(3));

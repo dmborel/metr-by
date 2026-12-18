@@ -112,7 +112,7 @@ export async function handleRequest(request: Request, env: WorkerEnv): Promise<R
   }
 
   if (pathname === "/api/analytics" && request.method === "GET") {
-    return handleGetAnalytics(env);
+    return handleGetAnalytics(request, env);
   }
 
   if (pathname.startsWith("/api/snapshot/") && request.method === "GET") {
