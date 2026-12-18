@@ -5,6 +5,7 @@ import { buildMonotonePath, fmtCompactTick, pickAxisIndices } from "./chartUtils
 interface PriceCutsReportProps {
   readonly rows: readonly DailyPriceCutVelocityRow[];
   readonly biggestDrops: readonly BiggestDailyDropRow[];
+  readonly onOpenAdId?: (adId: string) => void;
 }
 
 function fmtShortDate(iso: string): string {
@@ -24,11 +25,16 @@ function fmtSignedPct(n: number | null): string {
   return `${sign}${n.toFixed(1)}%`;
 }
 
-export function PriceCutsReport({ rows, biggestDrops }: PriceCutsReportProps) {
+export function PriceCutsReport({ rows, biggestDrops, onOpenAdId }: PriceCutsReportProps) {
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
   if (rows.length === 0) {
-    return (
+    const hasDatedDrops = biggestDrops.some((d) => Boolean(d.snapshot_date));
+  const visibleDrops = hasDatedDrops
+    ? biggestDrops.filter((d) => d.snapshot_date === active.snapshot_date)
+    : biggestDrops;
+
+  return (
       <div className="empty-state">
         Нет данных по снижениям цен для выбранных фильтров.
       </div>
@@ -71,6 +77,11 @@ export function PriceCutsReport({ rows, biggestDrops }: PriceCutsReportProps) {
     .filter((p): p is { x: number; y: number } => p !== null);
   const avgLine = buildMonotonePath(avgPts);
   const labelIndices = pickAxisIndices(rows.length, rows.length <= 7 ? rows.length : 5);
+
+  const hasDatedDrops = biggestDrops.some((d) => Boolean(d.snapshot_date));
+  const visibleDrops = hasDatedDrops
+    ? biggestDrops.filter((d) => d.snapshot_date === active.snapshot_date)
+    : biggestDrops;
 
   return (
     <div className="analytics-section">
@@ -117,7 +128,12 @@ export function PriceCutsReport({ rows, biggestDrops }: PriceCutsReportProps) {
         >
           {ticks.map((tick, idx) => {
             const y = yAt(tick);
-            return (
+            const hasDatedDrops = biggestDrops.some((d) => Boolean(d.snapshot_date));
+  const visibleDrops = hasDatedDrops
+    ? biggestDrops.filter((d) => d.snapshot_date === active.snapshot_date)
+    : biggestDrops;
+
+  return (
               <g key={idx}>
                 <line
                   x1={padL}
@@ -139,7 +155,12 @@ export function PriceCutsReport({ rows, biggestDrops }: PriceCutsReportProps) {
             const barH = Math.max(2, baseY - yTop);
             const isSelected = i === selectedIdx;
             const showLabel = labelIndices.has(i);
-            return (
+            const hasDatedDrops = biggestDrops.some((d) => Boolean(d.snapshot_date));
+  const visibleDrops = hasDatedDrops
+    ? biggestDrops.filter((d) => d.snapshot_date === active.snapshot_date)
+    : biggestDrops;
+
+  return (
               <g key={r.snapshot_date}>
                 <rect
                   x={cx - barW / 2}
@@ -187,36 +208,44 @@ export function PriceCutsReport({ rows, biggestDrops }: PriceCutsReportProps) {
         </div>
       </div>
 
-      <div className="analytics-subhead">Крупнейшие снижения за день</div>
-      {biggestDrops.length === 0 ? (
+      <div className="analytics-subhead">
+        Крупнейшие снижения за {fmtShortDate(active.snapshot_date)}
+      </div>
+      {visibleDrops.length === 0 ? (
         <div className="empty-state analytics-empty-compact">
-          За последний день крупных снижений по выбранным фильтрам нет.
+          За {fmtShortDate(active.snapshot_date)} крупных снижений по выбранным фильтрам нет.
         </div>
       ) : (
-        <ul className="analytics-list" aria-label="Крупнейшие снижения за день">
-          {biggestDrops.slice(0, 10).map((item) => (
-            <li key={item.ad_id} className="analytics-drop-row">
-              <div className="analytics-drop-top">
-                <span className="analytics-drop-title">
-                  {item.rooms}к · {item.area_total} м² · {item.address ?? item.district ?? "Минск"}
-                </span>
-                <span className="analytics-drop-delta num text-success">
-                  {fmtSignedUsd(item.cut_usd)} ({fmtSignedPct(item.cut_pct)})
-                </span>
-              </div>
-              <div className="analytics-drop-sub num">
-                <span>
-                  ${Math.round(item.prev_price_usd).toLocaleString("ru-RU")} → $
-                  {Math.round(item.new_price_usd).toLocaleString("ru-RU")}
-                  {item.ppsm !== null
-                    ? ` · $${Math.round(item.ppsm).toLocaleString("ru-RU")}/м²`
-                    : ""}
-                </span>
-                <span>
-                  {item.district ? `${item.district} · ` : ""}
-                  {item.source === "realt" ? "Realt.by" : "Kufar"}
-                </span>
-              </div>
+        <ul className="analytics-list" aria-label="Крупнейшие снижения за выбранный день">
+          {visibleDrops.slice(0, 10).map((item) => (
+            <li key={`${item.snapshot_date ?? active.snapshot_date}-${item.ad_id}`}>
+              <button
+                type="button"
+                className="analytics-drop-row analytics-drop-btn"
+                onClick={() => onOpenAdId?.(item.ad_id)}
+              >
+                <div className="analytics-drop-top">
+                  <span className="analytics-drop-title">
+                    {item.rooms}к · {item.area_total} м² · {item.address ?? item.district ?? "Минск"}
+                  </span>
+                  <span className="analytics-drop-delta num text-success">
+                    {fmtSignedUsd(item.cut_usd)} ({fmtSignedPct(item.cut_pct)})
+                  </span>
+                </div>
+                <div className="analytics-drop-sub num">
+                  <span>
+                    ${Math.round(item.prev_price_usd).toLocaleString("ru-RU")} → $
+                    {Math.round(item.new_price_usd).toLocaleString("ru-RU")}
+                    {item.ppsm !== null
+                      ? ` · $${Math.round(item.ppsm).toLocaleString("ru-RU")}/м²`
+                      : ""}
+                  </span>
+                  <span>
+                    {item.district ? `${item.district} · ` : ""}
+                    {item.source === "realt" ? "Realt.by" : "Kufar"}
+                  </span>
+                </div>
+              </button>
             </li>
           ))}
         </ul>

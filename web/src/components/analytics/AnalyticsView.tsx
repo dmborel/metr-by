@@ -20,6 +20,7 @@ import { CdomDiscountReport } from "./CdomDiscountReport.js";
 
 interface AnalyticsViewProps {
   readonly fetcher?: typeof fetch;
+  readonly onOpenAdId?: (adId: string) => void;
 }
 
 function fmtUpdatedRu(asOfDate: string): string {
@@ -60,7 +61,7 @@ function filterByDimensions<
   );
 }
 
-export function AnalyticsView({ fetcher }: AnalyticsViewProps) {
+export function AnalyticsView({ fetcher, onOpenAdId }: AnalyticsViewProps) {
   const [payload, setPayload] = useState<AnalyticsPayload | null>(null);
   const [status, setStatus] = useState<"loading" | "ok" | "empty" | "error">("loading");
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -287,7 +288,11 @@ export function AnalyticsView({ fetcher }: AnalyticsViewProps) {
         </TabsPanel>
 
         <TabsPanel value="price_cuts">
-          <PriceCutsReport rows={priceCutRows} biggestDrops={biggestDrops} />
+          <PriceCutsReport
+            rows={priceCutRows}
+            biggestDrops={biggestDrops}
+            onOpenAdId={onOpenAdId}
+          />
         </TabsPanel>
 
         <TabsPanel value="absorption">

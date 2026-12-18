@@ -1552,6 +1552,21 @@ input:focus-visible {
   gap: 3px;
 }
 
+.analytics-drop-btn {
+  width: 100%;
+  border-top: 0;
+  border-inline: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background 110ms ease;
+}
+
+.analytics-drop-btn:hover,
+.analytics-drop-btn:active {
+  background: var(--surface);
+}
+
 .analytics-drop-top {
   display: flex;
   align-items: baseline;

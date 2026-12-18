@@ -118,7 +118,7 @@ export function App({ fetcher }: AppProps) {
 
       {view === "trends" ? (
         <Suspense fallback={<div className="empty-state">Загрузка аналитики рынка Минска…</div>}>
-          <AnalyticsView fetcher={fetcher} />
+          <AnalyticsView fetcher={fetcher} onOpenAdId={(adId) => setSelectedAdId(adId)} />
         </Suspense>
       ) : (
         <>

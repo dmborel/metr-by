@@ -67,6 +67,7 @@ export const DailyPriceCutVelocityRowSchema = z.object({
 export type DailyPriceCutVelocityRow = z.infer<typeof DailyPriceCutVelocityRowSchema>;
 
 export const BiggestDailyDropRowSchema = z.object({
+  snapshot_date: IsoDateSchema.optional(),
   ad_id: z.string().min(1),
   source: z.enum(["kufar", "realt"]),
   segment: AnalyticsSegmentSchema,
@@ -115,7 +116,7 @@ export const AnalyticsPayloadSchema = z.object({
   price_index_monthly: z.array(PriceIndexMonthlyRowSchema),
   daily_supply_pulse: z.array(DailySupplyPulseRowSchema),
   daily_price_cut_velocity: z.array(DailyPriceCutVelocityRowSchema),
-  biggest_daily_drops: z.array(BiggestDailyDropRowSchema).max(50),
+  biggest_daily_drops: z.array(BiggestDailyDropRowSchema).max(1000),
   weekly_absorption: z.array(WeeklyAbsorptionRowSchema),
   cdom_discount_curve: z.array(CdomDiscountCohortRowSchema),
 });

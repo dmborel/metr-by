@@ -102,7 +102,8 @@ export async function queryAnalyticsPayloadFromBigQuery(
       drops_count: Math.round(toNumber(r.drops_count)),
       raises_count: Math.round(toNumber(r.raises_count)),
     })),
-    biggest_daily_drops: biggestDropRows.slice(0, 50).map((r) => ({
+    biggest_daily_drops: biggestDropRows.slice(0, 1000).map((r) => ({
+      snapshot_date: toNullableString(r.snapshot_date) ?? undefined,
       ad_id: toStringVal(r.ad_id),
       source: toStringVal(r.source),
       segment: toStringVal(r.segment),

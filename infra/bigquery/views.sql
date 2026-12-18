@@ -323,7 +323,7 @@ CROSS JOIN max_dt m
 WHERE w.snapshot_date > DATE_SUB(m.max_snapshot_date, INTERVAL 30 DAY)
 ORDER BY w.snapshot_date ASC, w.segment, w.build_type, w.source;
 
--- Companion view for biggest single-day price drops on the latest available snapshot date
+-- Companion view for biggest single-day price drops across the last 30 days (top 15 per date & segment)
 CREATE OR REPLACE VIEW `metr_by.v_rpt_biggest_daily_drops` AS
 WITH max_dt AS (
   SELECT MAX(snapshot_date) AS max_snapshot_date
@@ -347,6 +347,7 @@ price_diffs AS (
   WHERE price_usd IS NOT NULL AND price_usd > 0
 )
 SELECT
+  FORMAT_DATE('%Y-%m-%d', p.snapshot_date) AS snapshot_date,
   p.ad_id,
   p.source,
   p.segment,
@@ -362,7 +363,7 @@ SELECT
   IF(p.area_total >= 12 AND p.ppsm BETWEEN 500 AND 8000, p.ppsm, NULL) AS ppsm
 FROM price_diffs p
 CROSS JOIN max_dt m
-WHERE p.snapshot_date = m.max_snapshot_date
+WHERE p.snapshot_date > DATE_SUB(m.max_snapshot_date, INTERVAL 30 DAY)
   AND p.prev_price_usd IS NOT NULL
   AND p.prev_price_usd > 0
   AND p.new_price_usd < p.prev_price_usd
@@ -370,14 +371,32 @@ WHERE p.snapshot_date = m.max_snapshot_date
   AND ABS(SAFE_DIVIDE(p.new_price_usd - p.prev_price_usd, p.prev_price_usd) * 100.0) >= 1.0
   AND ABS(SAFE_DIVIDE(p.new_price_usd - p.prev_price_usd, p.prev_price_usd) * 100.0) <= 35.0
   AND (p.area_total IS NULL OR p.area_total <= 0 OR SAFE_DIVIDE(p.prev_price_usd, p.area_total) <= 10000)
-ORDER BY cut_usd ASC
-LIMIT 40;
+QUALIFY ROW_NUMBER() OVER (
+  PARTITION BY p.snapshot_date, p.segment
+  ORDER BY (p.new_price_usd - p.prev_price_usd) ASC
+) <= 15
+ORDER BY p.snapshot_date DESC, cut_usd ASC;
 
 -- 3d. Weekly Absorption: 7-day absorption rate (closed_7d / active_start_7d) by rooms, build_type, and district
 CREATE OR REPLACE VIEW `metr_by.v_rpt_weekly_absorption` AS
 WITH max_dt AS (
   SELECT MAX(snapshot_date) AS max_snapshot_date
   FROM `metr_by.v_daily_latest`
+),
+-- Pick each source's snapshot date closest to (max_snapshot_date - 7d), excluding max_snapshot_date,
+-- so missing collection days or newly-added portals never produce an empty report.
+source_baseline AS (
+  SELECT
+    d.source,
+    d.snapshot_date AS baseline_date
+  FROM (SELECT DISTINCT source, snapshot_date FROM `metr_by.v_daily_latest`) d
+  CROSS JOIN max_dt m
+  WHERE d.snapshot_date < m.max_snapshot_date
+  QUALIFY ROW_NUMBER() OVER (
+    PARTITION BY d.source
+    ORDER BY ABS(DATE_DIFF(d.snapshot_date, DATE_SUB(m.max_snapshot_date, INTERVAL 7 DAY), DAY)) ASC,
+             d.snapshot_date DESC
+  ) = 1
 ),
 start_active AS (
   SELECT
@@ -395,14 +414,15 @@ start_active AS (
     (
       l.is_closed
       AND l.closed_date IS NOT NULL
-      AND l.closed_date > DATE_SUB(m.max_snapshot_date, INTERVAL 7 DAY)
+      AND l.closed_date > sb.baseline_date
       AND l.closed_date <= m.max_snapshot_date
     ) AS closed_in_7d
   FROM `metr_by.v_daily_latest` d
+  JOIN source_baseline sb
+    ON d.source = sb.source AND d.snapshot_date = sb.baseline_date
   JOIN `metr_by.v_ad_lifecycle` l USING (ad_id)
   CROSS JOIN max_dt m
-  WHERE d.snapshot_date = DATE_SUB(m.max_snapshot_date, INTERVAL 7 DAY)
-    AND d.status = 'active'
+  WHERE d.status = 'active'
 ),
 unpivoted AS (
   SELECT segment, 'all' AS build_type, src AS source, 'rooms' AS dimension_type, rooms_bucket AS dimension_key, closed_in_7d
