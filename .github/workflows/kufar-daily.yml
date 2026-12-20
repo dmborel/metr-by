@@ -1,0 +1,64 @@
+name: Kufar Daily Sync (Worker + BigQuery)
+
+on:
+  schedule:
+    # 04:00 UTC = 07:00 Minsk (runs 2h before the 09:00 Minsk Telegram Daily Digest)
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: kufar-daily-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  collect-kufar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build shared & collector
+        run: |
+          npm run build --workspace=@metr-by/shared
+          npm run build --workspace=@metr-by/collector
+
+      - name: Authenticate to Google Cloud (Keyless OIDC)
+        id: gcp-auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/788191722895/locations/global/workloadIdentityPools/github-actions/providers/github
+          service_account: metr-by-collector@metr-by-prod.iam.gserviceaccount.com
+
+      - name: Run Kufar full sweep (Worker D1 + BigQuery)
+        env:
+          WORKER_URL: https://metr-by-worker.ocean8cde.workers.dev
+          INTERNAL_INGEST_TOKEN: ${{ secrets.INTERNAL_INGEST_TOKEN }}
+          WAREHOUSE_SINK: gcp
+          GCP_PROJECT_ID: metr-by-prod
+          GCS_STAGING_BUCKET: metr-by-staging-eu-north1
+          BQ_DATASET: metr_by
+        run: |
+          node collector/dist/src/index.js --mode=full --source=kufar --skip-images --skip-ai
+
+      - name: Refresh precomputed analytics_v1 snapshot from BigQuery
+        env:
+          WORKER_URL: https://metr-by-worker.ocean8cde.workers.dev
+          INTERNAL_INGEST_TOKEN: ${{ secrets.INTERNAL_INGEST_TOKEN }}
+          GCP_PROJECT_ID: metr-by-prod
+          BQ_DATASET: metr_by
+        run: |
+          node collector/dist/src/index.js --mode=analytics

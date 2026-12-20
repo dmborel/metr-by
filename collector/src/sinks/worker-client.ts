@@ -16,6 +16,7 @@ const INGEST_PRICE_EVENT_CHUNK_SIZE = 500;
 const SNAPSHOT_GZIP_THRESHOLD_BYTES = 1_000_000;
 const MAX_HTTP_RETRIES = 3;
 const RETRY_BASE_DELAY_MS = 500;
+const HTTP_TIMEOUT_MS = 45_000;
 
 async function sleep(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
@@ -38,7 +39,10 @@ export class WorkerClient {
     let lastError: unknown;
     for (let attempt = 1; attempt <= MAX_HTTP_RETRIES; attempt++) {
       try {
-        const res = await fetch(url, init);
+        const res = await fetch(url, {
+          ...init,
+          signal: init.signal ?? AbortSignal.timeout(HTTP_TIMEOUT_MS),
+        });
         if (res.status < 500 || attempt === MAX_HTTP_RETRIES) {
           return res;
         }
