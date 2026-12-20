@@ -45,8 +45,8 @@ function politeDelayMs(): number {
 /**
  * Computes a stable content hash over meaningful normalized listing fields,
  * intentionally excluding volatile Kufar fields (calculator FX conversions,
- * price_byn, list_time bumps, paid_services, and raw price_usd which is
- * evaluated separately through the FX-jitter deadband).
+ * price_byn, list_time bumps, paid_services, per-request rotated account_id,
+ * and raw price_usd which is evaluated separately through the FX-jitter deadband).
  */
 export function computeStableContentHash(listing: NormalizedListing): string {
   const stable = {
@@ -75,7 +75,6 @@ export function computeStableContentHash(listing: NormalizedListing): string {
     body_short: listing.body_short,
     image_paths: listing.image_paths,
     company_ad: listing.company_ad,
-    account_id: listing.account_id,
     seller_name: listing.seller_name,
     trademark: listing.trademark,
     vat_number: listing.vat_number,

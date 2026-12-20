@@ -146,6 +146,7 @@ describe("LocalFsSink & WarehouseSink parity (US4)", () => {
       list_time: "2026-12-06T17:00:00Z",
       price_usd: "6854000", // +$40 FX drift
       price_byn: "22550000",
+      account_id: "O0ljwOCw3lRNWiJNhg_RilQ", // Kufar rotates account_id on every request
       calculator: [{ currency: "EUR", price: "999999" }],
     };
     const edited = { ...base, subject: "1-комн. квартира (срочно)" };
