@@ -1,6 +1,8 @@
 export interface WorkerEnv {
   readonly DB: D1Database;
-  readonly INTERNAL_INGEST_TOKEN: string;
+  readonly INTERNAL_INGEST_TOKEN?: string;
+  readonly INTERNAL_OIDC_EMAIL?: string;
+  readonly INTERNAL_OIDC_AUDIENCE?: string;
   readonly ASSETS?: Fetcher;
   readonly TELEGRAM_BOT_TOKEN?: string;
   readonly TELEGRAM_CHAT_ID?: string;

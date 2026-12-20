@@ -14,6 +14,10 @@ database_name = "metr-by-db"
 database_id = "e20b8595-2960-4680-9c93-091a301d83e2"
 migrations_dir = "migrations"
 
+[vars]
+INTERNAL_OIDC_EMAIL = "metr-by-collector@metr-by-prod.iam.gserviceaccount.com"
+INTERNAL_OIDC_AUDIENCE = "https://metr-by-worker.ocean8cde.workers.dev"
+
 [triggers]
 # 06:00 UTC = 09:00 Minsk daily digest; Sunday 07:00 UTC = 10:00 Minsk weekly digest
 crons = ["0 6 * * *", "0 7 * * SUN"]

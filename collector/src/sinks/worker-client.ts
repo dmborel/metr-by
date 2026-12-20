@@ -17,20 +17,46 @@ const SNAPSHOT_GZIP_THRESHOLD_BYTES = 1_000_000;
 const MAX_HTTP_RETRIES = 3;
 const RETRY_BASE_DELAY_MS = 500;
 const HTTP_TIMEOUT_MS = 45_000;
+const METADATA_ID_TOKEN_TTL_MS = 45 * 60 * 1000;
 
 async function sleep(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export class WorkerClient {
+  private cachedMetadataToken: { token: string; expiresAt: number } | null = null;
+
   constructor(
     private readonly baseUrl: string,
     private readonly token: string,
   ) {}
 
-  private authHeaders(): Record<string, string> {
+  private async resolveToken(): Promise<string> {
+    if (this.token && this.token !== "gcp-oidc") {
+      return this.token;
+    }
+    const now = Date.now();
+    if (this.cachedMetadataToken && this.cachedMetadataToken.expiresAt > now) {
+      return this.cachedMetadataToken.token;
+    }
+    const audience = encodeURIComponent(this.baseUrl);
+    const url = `http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience=${audience}&format=full`;
+    const res = await fetch(url, {
+      headers: { "Metadata-Flavor": "Google" },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) {
+      throw new Error(`Failed to fetch GCP metadata ID token (HTTP ${res.status})`);
+    }
+    const idToken = (await res.text()).trim();
+    this.cachedMetadataToken = { token: idToken, expiresAt: now + METADATA_ID_TOKEN_TTL_MS };
+    return idToken;
+  }
+
+  private async authHeaders(): Promise<Record<string, string>> {
+    const bearer = await this.resolveToken();
     return {
-      Authorization: `Bearer ${this.token}`,
+      Authorization: `Bearer ${bearer}`,
       "Content-Type": "application/json",
     };
   }
@@ -61,7 +87,7 @@ export class WorkerClient {
   async fetchState(): Promise<InternalStateResponse> {
     const res = await this.fetchWithRetry(`${this.baseUrl}/internal/state`, {
       method: "GET",
-      headers: this.authHeaders(),
+      headers: await this.authHeaders(),
     });
     if (!res.ok) {
       throw new Error(`GET /internal/state failed with HTTP ${res.status}`);
@@ -72,7 +98,7 @@ export class WorkerClient {
   async postChunk(payload: IngestChunkRequest): Promise<IngestChunkResponse> {
     const res = await this.fetchWithRetry(`${this.baseUrl}/internal/ingest`, {
       method: "POST",
-      headers: this.authHeaders(),
+      headers: await this.authHeaders(),
       body: JSON.stringify(payload),
     });
     if (!res.ok) {
@@ -179,7 +205,7 @@ export class WorkerClient {
   async postAnalytics(payload: AnalyticsPayload): Promise<AnalyticsSyncResponse> {
     const res = await this.fetchWithRetry(`${this.baseUrl}/internal/analytics`, {
       method: "POST",
-      headers: this.authHeaders(),
+      headers: await this.authHeaders(),
       body: JSON.stringify(payload),
     });
     if (!res.ok) {

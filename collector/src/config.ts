@@ -109,7 +109,11 @@ export function parseCollectorConfig(
     dryRun,
     localFixture,
     workerUrl: (env.WORKER_URL ?? "http://127.0.0.1:8787").replace(/\/+$/, ""),
-    internalIngestToken: env.INTERNAL_INGEST_TOKEN ?? "local-dev-token",
+    internalIngestToken:
+      env.INTERNAL_INGEST_TOKEN?.trim() ||
+      (env.CLOUD_RUN_JOB || env.K_SERVICE || env.WORKER_AUTH_MODE === "gcp-oidc"
+        ? "gcp-oidc"
+        : "local-dev-token"),
     warehouseSink,
     localWarehouseDir: env.LOCAL_WAREHOUSE_DIR?.trim() || REPO_ROOT_WAREHOUSE_DIR,
     gcpProjectId: env.GCP_PROJECT_ID?.trim() || null,

@@ -36,17 +36,26 @@ jobs:
           npm run build --workspace=@metr-by/shared
           npm run build --workspace=@metr-by/collector
 
-      - name: Authenticate to Google Cloud (Keyless OIDC)
-        id: gcp-auth
+      - name: Authenticate to Google Cloud for GCS/BigQuery (Keyless OIDC)
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: projects/788191722895/locations/global/workloadIdentityPools/github-actions/providers/github
           service_account: metr-by-collector@metr-by-prod.iam.gserviceaccount.com
 
+      - name: Mint Google OIDC ID Token for Cloudflare Worker (Keyless)
+        id: worker-oidc
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/788191722895/locations/global/workloadIdentityPools/github-actions/providers/github
+          service_account: metr-by-collector@metr-by-prod.iam.gserviceaccount.com
+          token_format: id_token
+          id_token_audience: https://metr-by-worker.ocean8cde.workers.dev
+          id_token_include_email: true
+
       - name: Run Kufar full sweep (Worker D1 + BigQuery)
         env:
           WORKER_URL: https://metr-by-worker.ocean8cde.workers.dev
-          INTERNAL_INGEST_TOKEN: ${{ secrets.INTERNAL_INGEST_TOKEN }}
+          INTERNAL_INGEST_TOKEN: ${{ steps.worker-oidc.outputs.id_token }}
           WAREHOUSE_SINK: gcp
           GCP_PROJECT_ID: metr-by-prod
           GCS_STAGING_BUCKET: metr-by-staging-eu-north1
@@ -57,7 +66,7 @@ jobs:
       - name: Refresh precomputed analytics_v1 snapshot from BigQuery
         env:
           WORKER_URL: https://metr-by-worker.ocean8cde.workers.dev
-          INTERNAL_INGEST_TOKEN: ${{ secrets.INTERNAL_INGEST_TOKEN }}
+          INTERNAL_INGEST_TOKEN: ${{ steps.worker-oidc.outputs.id_token }}
           GCP_PROJECT_ID: metr-by-prod
           BQ_DATASET: metr_by
         run: |

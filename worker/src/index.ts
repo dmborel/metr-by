@@ -1,4 +1,5 @@
 import { jsonResponse, timingSafeEquals, type WorkerEnv } from "./env.js";
+import { verifyGoogleIdToken } from "./auth/google-oidc.js";
 import {
   getAuthenticatedEmail,
   handleAuthCallback,
@@ -29,10 +30,21 @@ import {
 } from "./routes/watchlist.js";
 
 async function isAuthorizedInternal(request: Request, env: WorkerEnv): Promise<boolean> {
-  const expected = env.INTERNAL_INGEST_TOKEN;
-  if (!expected) return false;
   const authHeader = request.headers.get("Authorization") ?? "";
-  return timingSafeEquals(authHeader, `Bearer ${expected}`);
+  if (!authHeader.startsWith("Bearer ")) return false;
+  const token = authHeader.slice("Bearer ".length).trim();
+  if (!token) return false;
+
+  if (env.INTERNAL_INGEST_TOKEN && (await timingSafeEquals(token, env.INTERNAL_INGEST_TOKEN))) {
+    return true;
+  }
+
+  if (env.INTERNAL_OIDC_EMAIL && token.split(".").length === 3) {
+    const expectedAudience = env.INTERNAL_OIDC_AUDIENCE ?? new URL(request.url).origin;
+    return verifyGoogleIdToken(token, env.INTERNAL_OIDC_EMAIL, expectedAudience);
+  }
+
+  return false;
 }
 
 export async function handleRequest(request: Request, env: WorkerEnv): Promise<Response> {
