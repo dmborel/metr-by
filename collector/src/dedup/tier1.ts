@@ -1,4 +1,4 @@
-import { haversineMeters, type NormalizedListing } from "@metr-by/shared";
+import { haversineMeters, normalizeMinskAddress, type NormalizedListing } from "@metr-by/shared";
 
 export interface CandidatePair {
   readonly a: NormalizedListing;
@@ -7,7 +7,7 @@ export interface CandidatePair {
 }
 
 const MAX_AREA_DIFF_M2 = 1.0;
-const MAX_GEO_DISTANCE_M = 150;
+const MAX_GEO_DISTANCE_M = 60;
 
 /**
  * Hard structural check between two listings.
@@ -33,6 +33,17 @@ export function isTier1Match(a: NormalizedListing, b: NormalizedListing): "yande
       return "yandex_key";
     }
     return null;
+  }
+
+  // Veto neighboring buildings when both ads have explicit normalized street + house numbers that differ
+  if (a.address && b.address) {
+    const na = normalizeMinskAddress(a.address);
+    const nb = normalizeMinskAddress(b.address);
+    if (na.street_norm && nb.street_norm && na.house_norm && nb.house_norm) {
+      if (na.street_norm !== nb.street_norm || na.house_norm !== nb.house_norm) {
+        return null;
+      }
+    }
   }
 
   if (a.geo && b.geo && haversineMeters(a.geo, b.geo) <= MAX_GEO_DISTANCE_M) {

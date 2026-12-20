@@ -29,6 +29,7 @@ interface BigQueryDedupRow {
   readonly floor: number | string | null;
   readonly total_floors: number | string | null;
   readonly is_new_build: boolean;
+  readonly address: string | null;
   readonly yandex_building_key: string | null;
   readonly lat: number | string | null;
   readonly lon: number | string | null;
@@ -95,7 +96,7 @@ function mapRowToStubListing(row: BigQueryDedupRow, nowIso: string): NormalizedL
     microdistrict: null,
     apartment_complex: null,
     distance_to_center_km: null,
-    address: null,
+    address: row.address ?? null,
     yandex_building_key: row.yandex_building_key ?? null,
     geo: lat !== null && lon !== null ? { lat, lon } : null,
     metro_station: null,
@@ -138,6 +139,7 @@ export async function fetchActiveSecondaryListingsFromBigQuery(
         floor,
         total_floors,
         is_new_build,
+        address,
         yandex_building_key,
         lat,
         lon,
@@ -171,6 +173,7 @@ export async function fetchActiveSecondaryListingsFromBigQuery(
       s.floor,
       s.total_floors,
       s.is_new_build,
+      s.address,
       s.yandex_building_key,
       s.lat,
       s.lon,
@@ -213,10 +216,17 @@ export async function runDedupSync(config: CollectorConfig): Promise<void> {
   const tier1Pairs = findTier1CandidatePairs(listings);
   const pathHashCache = loadImageHashCache(config.dedupHashCachePath);
   const cacheStats: Tier2CacheStats = { hits: 0, misses: 0 };
+  console.log(
+    `[dedup-sync] fetched active_secondary=${listings.length} tier1_pairs=${tier1Pairs.length} cached_hashes=${pathHashCache.size}`,
+  );
 
   const verifiedPairs = config.skipImages
     ? []
-    : await verifyTier2Pairs(tier1Pairs, undefined, pathHashCache, cacheStats);
+    : await verifyTier2Pairs(tier1Pairs, undefined, pathHashCache, cacheStats, {
+        maxNewDownloads: 1500,
+        maxDurationMs: 180_000,
+        logProgress: true,
+      });
 
   if (!config.skipImages) {
     saveImageHashCache(config.dedupHashCachePath, pathHashCache);

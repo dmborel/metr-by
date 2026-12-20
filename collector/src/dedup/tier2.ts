@@ -16,8 +16,18 @@ export interface ImageHashPair {
 export const TEMPLATE_DF_THRESHOLD = 4;
 export const MAX_HAMMING_DISTANCE = 8;
 export const MIN_MATCHING_PHOTOS = 2;
-const MAX_PHOTOS_PER_AD = 5;
-const THUMB_CONCURRENCY = 4;
+const MAX_PHOTOS_PER_AD = 3;
+const THUMB_CONCURRENCY = 6;
+const THUMB_TIMEOUT_MS = 4_000;
+
+// Precomputed 8x32 DCT cosine lookup table (~50x faster than nested Math.cos per photo)
+const DCT_COS: Float64Array[] = Array.from({ length: 8 }, (_, u) => {
+  const row = new Float64Array(32);
+  for (let x = 0; x < 32; x++) {
+    row[x] = Math.cos(((2 * x + 1) * u * Math.PI) / 64);
+  }
+  return row;
+});
 
 export function hammingDistance64(a: bigint, b: bigint): number {
   let x = a ^ b;
@@ -42,19 +52,28 @@ function computeDHashFromGray9x8(pixels: Uint8Array): bigint {
 }
 
 function computePHashFromGray32x32(pixels: Uint8Array): bigint {
-  // 2D DCT top-left 8x8 low-frequency coefficients
-  const size = 32;
-  const dct: number[] = [];
+  // Separable 2D DCT (rows then cols) using precomputed cosine table
+  const tmp = new Float64Array(32 * 8);
+  for (let y = 0; y < 32; y++) {
+    const rowOff = y * 32;
+    const tmpOff = y * 8;
+    for (let u = 0; u < 8; u++) {
+      const cosU = DCT_COS[u]!;
+      let sum = 0;
+      for (let x = 0; x < 32; x++) {
+        sum += (pixels[rowOff + x] ?? 0) * cosU[x]!;
+      }
+      tmp[tmpOff + u] = sum;
+    }
+  }
 
+  const dct: number[] = [];
   for (let u = 0; u < 8; u++) {
     for (let v = 0; v < 8; v++) {
+      const cosV = DCT_COS[v]!;
       let sum = 0;
-      for (let x = 0; x < size; x++) {
-        const cosX = Math.cos(((2 * x + 1) * u * Math.PI) / (2 * size));
-        for (let y = 0; y < size; y++) {
-          const val = pixels[x * size + y] ?? 0;
-          sum += val * cosX * Math.cos(((2 * y + 1) * v * Math.PI) / (2 * size));
-        }
+      for (let y = 0; y < 32; y++) {
+        sum += tmp[y * 8 + u]! * cosV[y]!;
       }
       dct.push(sum);
     }
@@ -198,9 +217,13 @@ async function fetchThumbBuffer(path: string): Promise<Buffer | null> {
   try {
     const url = kufarThumbUrl(path);
     const headers = /^https?:\/\/[^/]*realt\.by\//i.test(url)
-      ? { "User-Agent": KUFAR_HEADERS["User-Agent"]! }
+      ? {
+          "User-Agent": KUFAR_HEADERS["User-Agent"]!,
+          Referer: "https://realt.by/",
+          Origin: "https://realt.by",
+        }
       : KUFAR_HEADERS;
-    const res = await fetch(url, { headers, signal: AbortSignal.timeout(10_000) });
+    const res = await fetch(url, { headers, signal: AbortSignal.timeout(THUMB_TIMEOUT_MS) });
     if (!res.ok) return null;
     const arr = await res.arrayBuffer();
     return Buffer.from(arr);
@@ -257,16 +280,24 @@ export function saveImageHashCache(
   writeFileSync(filePath, JSON.stringify(serialized), "utf8");
 }
 
+export interface Tier2Options {
+  readonly maxNewDownloads?: number;
+  readonly maxDurationMs?: number;
+  readonly logProgress?: boolean;
+}
+
 /**
  * Lazy Tier-2 visual verification for secondary-market Tier-1 candidate pairs.
- * Downloads up to 5 thumbs per candidate ad on demand (reusing `pathHashCache` when available),
- * filters template images (DF >= 4), and returns pairs with >= 2 non-template visual matches (Hamming <= 8).
+ * Downloads up to 3 thumbs per candidate ad on demand (reusing `pathHashCache` when available),
+ * respects polite download/time budgets, filters template images (DF >= 4),
+ * and returns pairs with >= 2 non-template visual matches (Hamming <= 8).
  */
 export async function verifyTier2Pairs(
   pairs: readonly CandidatePair[],
   precomputedHashes?: ReadonlyMap<string, readonly ImageHashPair[]>,
   pathHashCache?: Map<string, ImageHashPair>,
   cacheStats?: Tier2CacheStats,
+  options?: Tier2Options,
 ): Promise<CandidatePair[]> {
   if (pairs.length === 0) return [];
 
@@ -278,6 +309,12 @@ export async function verifyTier2Pairs(
   }
 
   const pending = [...candidateAds.entries()].filter(([adId]) => !hashesByAd.has(adId));
+  const maxNewDownloads = options?.maxNewDownloads ?? Infinity;
+  const deadlineMs =
+    options?.maxDurationMs !== undefined ? Date.now() + options.maxDurationMs : Infinity;
+  let newDownloads = 0;
+  let processed = 0;
+  let budgetHit = false;
   let cursor = 0;
 
   async function workerLoop(): Promise<void> {
@@ -295,6 +332,11 @@ export async function verifyTier2Pairs(
           hashed.push(cached);
           continue;
         }
+        if (newDownloads >= maxNewDownloads || Date.now() >= deadlineMs) {
+          budgetHit = true;
+          continue;
+        }
+        newDownloads++;
         if (cacheStats) cacheStats.misses++;
         const buf = await fetchThumbBuffer(p);
         if (!buf) continue;
@@ -307,11 +349,22 @@ export async function verifyTier2Pairs(
         }
       }
       hashesByAd.set(adId, hashed);
+      processed++;
+      if (options?.logProgress && processed % 250 === 0) {
+        console.log(
+          `[dedup-tier2] progress=${processed}/${pending.length} hits=${cacheStats?.hits ?? 0} downloads=${newDownloads}`,
+        );
+      }
     }
   }
 
   const workerCount = Math.min(THUMB_CONCURRENCY, pending.length);
   await Promise.all(Array.from({ length: workerCount }, () => workerLoop()));
+  if (budgetHit && options?.logProgress) {
+    console.log(
+      `[dedup-tier2] reached per-run budget (downloads=${newDownloads}); remaining photos will warm on next run`,
+    );
+  }
 
   const templateHashes = findTemplateHashes(hashesByAd);
   const verified: CandidatePair[] = [];
