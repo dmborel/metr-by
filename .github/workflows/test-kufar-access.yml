@@ -1,0 +1,27 @@
+name: Test Kufar API Access
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe-kufar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check runner egress IP & probe api.kufar.by
+        run: |
+          echo "Runner IP:"
+          curl -sS --max-time 5 https://api.ipify.org || true
+          echo ""
+          echo "Probing api.kufar.by (1 polite request)..."
+          HTTP_CODE=$(curl -sS --compressed --max-time 15 \
+            -o /tmp/kufar.json \
+            -w "%{http_code}" \
+            -A "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" \
+            -H "Origin: https://re.kufar.by" \
+            -H "Referer: https://re.kufar.by/" \
+            -H "Accept: application/json" \
+            "https://api.kufar.by/search-api/v2/search/rendered-paginated?cat=1010&typ=sell&rgn=7&cur=USD&prc=r:0,99999999&size=1")
+          echo "HTTP_CODE=$HTTP_CODE"
+          head -c 300 /tmp/kufar.json || true
+          echo ""
+          test "$HTTP_CODE" = "200"
