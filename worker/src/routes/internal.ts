@@ -1,8 +1,10 @@
 import {
   ANALYTICS_SNAPSHOT_KEY,
   AnalyticsPayloadSchema,
+  DedupApplyRequestSchema,
   IngestChunkRequestSchema,
   type AnalyticsSyncResponse,
+  type DedupApplyResponse,
   type InternalStateResponse,
 } from "@metr-by/shared";
 import { ingestChunk } from "../db/ingest.js";
@@ -143,6 +145,93 @@ export async function handlePostInternalAnalytics(
     as_of_date: parsed.data.as_of_date,
     updated_at: updatedAt,
     bytes: new TextEncoder().encode(body).byteLength,
+  };
+  return jsonResponse(response, 200);
+}
+
+export async function handlePostDedupApply(
+  request: Request,
+  env: WorkerEnv,
+): Promise<Response> {
+  let raw: unknown;
+  try {
+    raw = await request.json();
+  } catch {
+    return jsonResponse({ error: "invalid_json" }, 400);
+  }
+
+  const parsed = DedupApplyRequestSchema.safeParse(raw);
+  if (!parsed.success) {
+    return jsonResponse(
+      {
+        error: "validation_failed",
+        issues: parsed.error.issues.slice(0, 10),
+      },
+      400,
+    );
+  }
+
+  const { assignments, clusters, rebuild_snapshots } = parsed.data;
+  let listingsUpdated = 0;
+  let clustersUpserted = 0;
+
+  const ASSIGN_BATCH = 100;
+  for (let i = 0; i < assignments.length; i += ASSIGN_BATCH) {
+    const batchJson = JSON.stringify(assignments.slice(i, i + ASSIGN_BATCH));
+    const res = await env.DB.prepare(
+      `UPDATE listings
+       SET cluster_id = (
+         SELECT json_extract(j.value, '$.cluster_id')
+         FROM json_each(?) j
+         WHERE json_extract(j.value, '$.ad_id') = listings.ad_id
+       )
+       WHERE ad_id IN (SELECT json_extract(value, '$.ad_id') FROM json_each(?))`,
+    )
+      .bind(batchJson, batchJson)
+      .run();
+    listingsUpdated += Number(res.meta?.changes ?? 0);
+  }
+
+  const CLUSTER_BATCH = 75;
+  for (let i = 0; i < clusters.length; i += CLUSTER_BATCH) {
+    const batch = clusters.slice(i, i + CLUSTER_BATCH);
+    await env.DB.prepare(
+      `INSERT INTO clusters (
+         cluster_id, canonical_ad_id, first_seen_at, member_count,
+         min_price_usd, max_price_usd, updated_at
+       )
+       SELECT
+         json_extract(value, '$.cluster_id'),
+         json_extract(value, '$.canonical_ad_id'),
+         json_extract(value, '$.first_seen_at'),
+         json_extract(value, '$.member_count'),
+         json_extract(value, '$.min_price_usd'),
+         json_extract(value, '$.max_price_usd'),
+         json_extract(value, '$.updated_at')
+       FROM json_each(?)
+       ON CONFLICT(cluster_id) DO UPDATE SET
+         canonical_ad_id = excluded.canonical_ad_id,
+         first_seen_at = MIN(clusters.first_seen_at, excluded.first_seen_at),
+         member_count = excluded.member_count,
+         min_price_usd = excluded.min_price_usd,
+         max_price_usd = excluded.max_price_usd,
+         updated_at = excluded.updated_at`,
+    )
+      .bind(JSON.stringify(batch))
+      .run();
+    clustersUpserted += batch.length;
+  }
+
+  let snapshotsUpdated = 0;
+  if (rebuild_snapshots) {
+    snapshotsUpdated = await rebuildSnapshotsFromD1(env.DB);
+  }
+
+  const response: DedupApplyResponse = {
+    ok: true,
+    listings_updated: listingsUpdated,
+    clusters_upserted: clustersUpserted,
+    snapshots_updated: snapshotsUpdated,
   };
   return jsonResponse(response, 200);
 }

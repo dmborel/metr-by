@@ -17,6 +17,7 @@ import { handleGeocode } from "./routes/geocode.js";
 import {
   handleGetInternalState,
   handlePostDailyDigest,
+  handlePostDedupApply,
   handlePostInternalAnalytics,
   handlePostInternalIngest,
   handlePostRebuildSnapshots,
@@ -76,6 +77,9 @@ export async function handleRequest(request: Request, env: WorkerEnv): Promise<R
     }
     if (pathname === "/internal/analytics" && request.method === "POST") {
       return handlePostInternalAnalytics(request, env);
+    }
+    if (pathname === "/internal/dedup-apply" && request.method === "POST") {
+      return handlePostDedupApply(request, env);
     }
     return jsonResponse({ error: "not_found" }, 404);
   }

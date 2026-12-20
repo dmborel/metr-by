@@ -1,3 +1,5 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import sharp from "sharp";
 import { kufarThumbUrl, type NormalizedListing } from "@metr-by/shared";
 import { KUFAR_HEADERS } from "../kufar/client.js";
@@ -198,7 +200,7 @@ async function fetchThumbBuffer(path: string): Promise<Buffer | null> {
     const headers = /^https?:\/\/[^/]*realt\.by\//i.test(url)
       ? { "User-Agent": KUFAR_HEADERS["User-Agent"]! }
       : KUFAR_HEADERS;
-    const res = await fetch(url, { headers });
+    const res = await fetch(url, { headers, signal: AbortSignal.timeout(10_000) });
     if (!res.ok) return null;
     const arr = await res.arrayBuffer();
     return Buffer.from(arr);
@@ -207,14 +209,64 @@ async function fetchThumbBuffer(path: string): Promise<Buffer | null> {
   }
 }
 
+export interface Tier2CacheStats {
+  hits: number;
+  misses: number;
+}
+
+export function loadImageHashCache(filePath: string): Map<string, ImageHashPair> {
+  const map = new Map<string, ImageHashPair>();
+  try {
+    const raw = JSON.parse(readFileSync(filePath, "utf8")) as Record<
+      string,
+      [string, string, string, string]
+    >;
+    for (const [path, tuple] of Object.entries(raw)) {
+      if (!Array.isArray(tuple) || tuple.length !== 4) continue;
+      map.set(path, {
+        path,
+        dhashFull: BigInt(`0x${tuple[0]}`),
+        dhashCrop: BigInt(`0x${tuple[1]}`),
+        phashFull: BigInt(`0x${tuple[2]}`),
+        phashCrop: BigInt(`0x${tuple[3]}`),
+      });
+    }
+  } catch {
+    // Missing or corrupt cache file starts fresh safely
+  }
+  return map;
+}
+
+export function saveImageHashCache(
+  filePath: string,
+  cache: ReadonlyMap<string, ImageHashPair>,
+  maxEntries = 50_000,
+): void {
+  const entries = [...cache.entries()];
+  const trimmed = entries.length > maxEntries ? entries.slice(entries.length - maxEntries) : entries;
+  const serialized: Record<string, [string, string, string, string]> = {};
+  for (const [path, pair] of trimmed) {
+    serialized[path] = [
+      pair.dhashFull.toString(16),
+      pair.dhashCrop.toString(16),
+      pair.phashFull.toString(16),
+      pair.phashCrop.toString(16),
+    ];
+  }
+  mkdirSync(dirname(filePath), { recursive: true });
+  writeFileSync(filePath, JSON.stringify(serialized), "utf8");
+}
+
 /**
  * Lazy Tier-2 visual verification for secondary-market Tier-1 candidate pairs.
- * Downloads up to 5 thumbs per candidate ad on demand, filters template images (DF >= 4),
- * and returns pairs with >= 2 non-template visual matches (Hamming <= 8).
+ * Downloads up to 5 thumbs per candidate ad on demand (reusing `pathHashCache` when available),
+ * filters template images (DF >= 4), and returns pairs with >= 2 non-template visual matches (Hamming <= 8).
  */
 export async function verifyTier2Pairs(
   pairs: readonly CandidatePair[],
   precomputedHashes?: ReadonlyMap<string, readonly ImageHashPair[]>,
+  pathHashCache?: Map<string, ImageHashPair>,
+  cacheStats?: Tier2CacheStats,
 ): Promise<CandidatePair[]> {
   if (pairs.length === 0) return [];
 
@@ -237,10 +289,19 @@ export async function verifyTier2Pairs(
       const paths = listing.image_paths.slice(0, MAX_PHOTOS_PER_AD);
       const hashed: ImageHashPair[] = [];
       for (const p of paths) {
+        const cached = pathHashCache?.get(p);
+        if (cached) {
+          if (cacheStats) cacheStats.hits++;
+          hashed.push(cached);
+          continue;
+        }
+        if (cacheStats) cacheStats.misses++;
         const buf = await fetchThumbBuffer(p);
         if (!buf) continue;
         try {
-          hashed.push(await hashImageBuffer(buf, p));
+          const pair = await hashImageBuffer(buf, p);
+          pathHashCache?.set(p, pair);
+          hashed.push(pair);
         } catch {
           // Ignore corrupt thumbnail
         }

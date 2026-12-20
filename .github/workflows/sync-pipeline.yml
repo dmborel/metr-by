@@ -1,13 +1,13 @@
-name: Kufar Daily Sync (Worker + BigQuery)
+name: Minsk Sync Pipeline (Kufar + Realt.by + Dedup + Analytics)
 
 on:
   schedule:
-    # 04:00 UTC = 07:00 Minsk (runs 2h before the 09:00 Minsk Telegram Daily Digest)
-    - cron: "0 4 * * *"
+    # Every 12 hours: 04:00 & 16:00 UTC (07:00 & 19:00 Minsk)
+    - cron: "0 4,16 * * *"
   workflow_dispatch:
 
 concurrency:
-  group: kufar-daily-sync
+  group: metr-by-sync-pipeline
   cancel-in-progress: false
 
 permissions:
@@ -15,9 +15,9 @@ permissions:
   id-token: write
 
 jobs:
-  collect-kufar:
+  sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -52,7 +52,7 @@ jobs:
           id_token_audience: https://metr-by-worker.ocean8cde.workers.dev
           id_token_include_email: true
 
-      - name: Run Kufar full sweep (Worker D1 + BigQuery)
+      - name: 1. Sweep Kufar (Worker D1 + BigQuery)
         env:
           WORKER_URL: https://metr-by-worker.ocean8cde.workers.dev
           INTERNAL_INGEST_TOKEN: ${{ steps.worker-oidc.outputs.id_token }}
@@ -63,7 +63,36 @@ jobs:
         run: |
           node collector/dist/src/index.js --mode=full --source=kufar --skip-images --skip-ai
 
-      - name: Refresh precomputed analytics_v1 snapshot from BigQuery
+      - name: 2. Sweep Realt.by (Worker D1 + BigQuery)
+        env:
+          WORKER_URL: https://metr-by-worker.ocean8cde.workers.dev
+          INTERNAL_INGEST_TOKEN: ${{ steps.worker-oidc.outputs.id_token }}
+          WAREHOUSE_SINK: gcp
+          GCP_PROJECT_ID: metr-by-prod
+          GCS_STAGING_BUCKET: metr-by-staging-eu-north1
+          BQ_DATASET: metr_by
+        run: |
+          node collector/dist/src/index.js --mode=full --source=realt --skip-images --skip-ai
+
+      - name: Restore Tier-2 photo hash cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/dedup-image-hashes.json
+          key: dedup-hashes-${{ github.run_id }}
+          restore-keys: |
+            dedup-hashes-
+
+      - name: 3. Cross-portal Dedup (BigQuery -> Tier-1 + Tier-2 cached -> Delta D1 update)
+        env:
+          WORKER_URL: https://metr-by-worker.ocean8cde.workers.dev
+          INTERNAL_INGEST_TOKEN: ${{ steps.worker-oidc.outputs.id_token }}
+          GCP_PROJECT_ID: metr-by-prod
+          BQ_DATASET: metr_by
+          DEDUP_HASH_CACHE_PATH: .cache/dedup-image-hashes.json
+        run: |
+          node collector/dist/src/index.js --mode=dedup
+
+      - name: 4. Refresh precomputed analytics_v1 snapshot from BigQuery
         env:
           WORKER_URL: https://metr-by-worker.ocean8cde.workers.dev
           INTERNAL_INGEST_TOKEN: ${{ steps.worker-oidc.outputs.id_token }}

@@ -3,8 +3,9 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT_WAREHOUSE_DIR = resolve(__dirname, "../../../data/warehouse");
+const REPO_ROOT_DEDUP_CACHE = resolve(__dirname, "../../../.cache/dedup-image-hashes.json");
 
-export type CollectorMode = "inc" | "full" | "rent" | "analytics";
+export type CollectorMode = "inc" | "full" | "rent" | "analytics" | "dedup";
 
 export type CollectorSource = "all" | "kufar" | "realt";
 
@@ -27,6 +28,7 @@ export interface CollectorConfig {
   readonly bqDataset: string;
   readonly bqLocation: string;
   readonly geminiApiKey: string | null;
+  readonly dedupHashCachePath: string;
 }
 
 export function parseCollectorConfig(
@@ -45,17 +47,17 @@ export function parseCollectorConfig(
     const arg = argv[i]!;
     if (arg.startsWith("--mode=")) {
       const val = arg.slice("--mode=".length);
-      if (val === "inc" || val === "full" || val === "rent" || val === "analytics") {
+      if (val === "inc" || val === "full" || val === "rent" || val === "analytics" || val === "dedup") {
         mode = val;
       } else {
-        throw new Error(`Invalid --mode value: ${val}. Expected inc | full | rent | analytics.`);
+        throw new Error(`Invalid --mode value: ${val}. Expected inc | full | rent | analytics | dedup.`);
       }
     } else if (arg === "--mode" && argv[i + 1]) {
       const val = argv[++i]!;
-      if (val === "inc" || val === "full" || val === "rent" || val === "analytics") {
+      if (val === "inc" || val === "full" || val === "rent" || val === "analytics" || val === "dedup") {
         mode = val;
       } else {
-        throw new Error(`Invalid --mode value: ${val}. Expected inc | full | rent | analytics.`);
+        throw new Error(`Invalid --mode value: ${val}. Expected inc | full | rent | analytics | dedup.`);
       }
     } else if (arg.startsWith("--source=")) {
       const val = arg.slice("--source=".length);
@@ -121,5 +123,6 @@ export function parseCollectorConfig(
     bqDataset: env.BQ_DATASET?.trim() || "metr_by",
     bqLocation: env.BQ_LOCATION?.trim() || "europe-north1",
     geminiApiKey: env.GEMINI_API_KEY?.trim() || null,
+    dedupHashCachePath: env.DEDUP_HASH_CACHE_PATH?.trim() || REPO_ROOT_DEDUP_CACHE,
   };
 }

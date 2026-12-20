@@ -182,3 +182,27 @@ export const IngestChunkResponseSchema = z.object({
 });
 
 export type IngestChunkResponse = z.infer<typeof IngestChunkResponseSchema>;
+
+export const DedupClusterAssignmentSchema = z.object({
+  ad_id: z.string().min(1),
+  cluster_id: z.string().min(1),
+});
+
+export type DedupClusterAssignment = z.infer<typeof DedupClusterAssignmentSchema>;
+
+export const DedupApplyRequestSchema = z.object({
+  assignments: z.array(DedupClusterAssignmentSchema).max(500).default([]),
+  clusters: z.array(IngestClusterSchema).max(500).default([]),
+  rebuild_snapshots: z.boolean().default(false),
+});
+
+export type DedupApplyRequest = z.infer<typeof DedupApplyRequestSchema>;
+
+export const DedupApplyResponseSchema = z.object({
+  ok: z.literal(true),
+  listings_updated: z.number().int().nonnegative(),
+  clusters_upserted: z.number().int().nonnegative(),
+  snapshots_updated: z.number().int().nonnegative(),
+});
+
+export type DedupApplyResponse = z.infer<typeof DedupApplyResponseSchema>;
