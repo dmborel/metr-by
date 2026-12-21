@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import sharp from "sharp";
-import { kufarThumbUrl, type NormalizedListing } from "@metr-by/shared";
+import { kufarThumbUrl, normalizeMinskAddress, type NormalizedListing } from "@metr-by/shared";
 import { KUFAR_HEADERS } from "../kufar/client.js";
 import type { CandidatePair } from "./tier1.js";
 
@@ -15,8 +15,9 @@ export interface ImageHashPair {
 
 export const TEMPLATE_DF_THRESHOLD = 4;
 export const MAX_HAMMING_DISTANCE = 8;
+export const STRICT_EXACT_BUILDING_HAMMING = 10;
 export const MIN_MATCHING_PHOTOS = 2;
-const MAX_PHOTOS_PER_AD = 3;
+const MAX_PHOTOS_PER_AD = 4;
 const THUMB_CONCURRENCY = 6;
 const THUMB_TIMEOUT_MS = 4_000;
 
@@ -181,6 +182,7 @@ export function countVisualMatches(
   imgsA: readonly ImageHashPair[],
   imgsB: readonly ImageHashPair[],
   templateHashes: ReadonlySet<string>,
+  maxHamming: number = MAX_HAMMING_DISTANCE,
 ): number {
   const isTemplate = (img: ImageHashPair) =>
     templateHashes.has(`df:${img.dhashFull.toString(16)}`) ||
@@ -202,7 +204,7 @@ export function countVisualMatches(
         hammingDistance64(a.phashFull, b.phashFull),
         hammingDistance64(a.phashCrop, b.phashCrop),
       );
-      if (minDist <= MAX_HAMMING_DISTANCE) {
+      if (minDist <= maxHamming) {
         usedB.add(j);
         matches++;
         break;
@@ -372,8 +374,27 @@ export async function verifyTier2Pairs(
   for (const pair of pairs) {
     const imgsA = hashesByAd.get(pair.a.ad_id) ?? [];
     const imgsB = hashesByAd.get(pair.b.ad_id) ?? [];
-    const matchCount = countVisualMatches(imgsA, imgsB, templateHashes);
-    if (matchCount >= MIN_MATCHING_PHOTOS) {
+    let sameExactAddress = pair.matchReason === "yandex_key" || pair.matchReason === "exact_address";
+    if (!sameExactAddress && pair.a.address && pair.b.address) {
+      const na = normalizeMinskAddress(pair.a.address);
+      const nb = normalizeMinskAddress(pair.b.address);
+      if (
+        na.street_norm &&
+        nb.street_norm &&
+        na.house_norm &&
+        nb.house_norm &&
+        na.street_norm === nb.street_norm &&
+        na.house_norm === nb.house_norm
+      ) {
+        sameExactAddress = true;
+      }
+    }
+    const isExactBuildingAndArea =
+      sameExactAddress && Math.abs(pair.a.area_total - pair.b.area_total) <= 0.5;
+    const minMatches = isExactBuildingAndArea ? 1 : MIN_MATCHING_PHOTOS;
+    const maxHamming = isExactBuildingAndArea ? STRICT_EXACT_BUILDING_HAMMING : MAX_HAMMING_DISTANCE;
+    const matchCount = countVisualMatches(imgsA, imgsB, templateHashes, maxHamming);
+    if (matchCount >= minMatches) {
       verified.push(pair);
     }
   }

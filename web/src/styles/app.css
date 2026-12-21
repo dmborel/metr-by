@@ -847,6 +847,12 @@ input:focus-visible {
   border-bottom: 1px solid var(--border);
 }
 
+.ext-links-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .ext-link {
   display: inline-flex;
   align-items: center;
@@ -858,6 +864,24 @@ input:focus-visible {
   text-decoration: none;
   font-weight: 500;
   font-size: 13px;
+}
+
+.ext-link-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--fg);
+  text-decoration: none;
+  font-weight: 500;
+  font-size: 13px;
+}
+
+.ext-link-secondary:hover {
+  border-color: var(--border-strong);
 }
 
 /* Search Bar (Address via OSM Photon + Kufar Link/ID) */

@@ -3,7 +3,7 @@ import { haversineMeters, normalizeMinskAddress, type NormalizedListing } from "
 export interface CandidatePair {
   readonly a: NormalizedListing;
   readonly b: NormalizedListing;
-  readonly matchReason: "yandex_key" | "geo_150m";
+  readonly matchReason: "yandex_key" | "exact_address" | "geo_150m";
 }
 
 const MAX_AREA_DIFF_M2 = 1.0;
@@ -18,7 +18,10 @@ const MAX_GEO_DISTANCE_M = 60;
  *  - Area diff > 1.0 m² -> never merge
  *  - Both have total_floors and they differ -> never merge
  */
-export function isTier1Match(a: NormalizedListing, b: NormalizedListing): "yandex_key" | "geo_150m" | null {
+export function isTier1Match(
+  a: NormalizedListing,
+  b: NormalizedListing,
+): "yandex_key" | "exact_address" | "geo_150m" | null {
   if (a.ad_id === b.ad_id) return null;
   if (a.is_new_build || b.is_new_build) return null;
   if (a.floor === null || b.floor === null || a.floor !== b.floor) return null;
@@ -35,7 +38,8 @@ export function isTier1Match(a: NormalizedListing, b: NormalizedListing): "yande
     return null;
   }
 
-  // Veto neighboring buildings when both ads have explicit normalized street + house numbers that differ
+  // Normalize addresses once to both veto neighboring buildings and match exact same building
+  let sameExactAddress = false;
   if (a.address && b.address) {
     const na = normalizeMinskAddress(a.address);
     const nb = normalizeMinskAddress(b.address);
@@ -43,11 +47,16 @@ export function isTier1Match(a: NormalizedListing, b: NormalizedListing): "yande
       if (na.street_norm !== nb.street_norm || na.house_norm !== nb.house_norm) {
         return null;
       }
+      sameExactAddress = true;
     }
   }
 
   if (a.geo && b.geo && haversineMeters(a.geo, b.geo) <= MAX_GEO_DISTANCE_M) {
     return "geo_150m";
+  }
+
+  if (sameExactAddress) {
+    return "exact_address";
   }
 
   return null;

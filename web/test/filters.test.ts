@@ -188,7 +188,14 @@ describe("Filter, sort & KPI summary engine", () => {
       { ...cloneBase, ad_id: "nb-3" },
       { ...cloneBase, ad_id: "nb-diff-floor", floor: 3 },
       SAMPLE[0]!,
-      { ...SAMPLE[0]!, ad_id: "sec-same-attrs" },
+      { ...SAMPLE[0]!, ad_id: "sec-same-attrs", cluster_id: "c-sec-same-attrs" },
+      {
+        ...SAMPLE[0]!,
+        ad_id: "realt:999",
+        source: "realt" as const,
+        cluster_id: SAMPLE[0]!.cluster_id,
+        price_usd: asUsdDollars(62000),
+      },
     ]);
 
     expect(collapsed.length).toBe(4);
@@ -196,8 +203,11 @@ describe("Filter, sort & KPI summary engine", () => {
     expect(collapsed[0]?.duplicateCount).toBe(3);
     expect(collapsed[1]?.ad_id).toBe("nb-diff-floor");
     expect(collapsed[1]?.duplicateCount).toBe(1);
-    // Secondary flats are never collapsed by new-build dedup
-    expect(collapsed[2]?.ad_id).toBe("1");
+    // Secondary flats with the same cluster_id merge into 1 row keeping the cheapest price & both sources
+    expect(collapsed[2]?.ad_id).toBe("realt:999");
+    expect(collapsed[2]?.duplicateCount).toBe(2);
+    expect(collapsed[2]?.clusterSources).toEqual(["kufar", "realt"]);
+    // Distinct cluster_id secondary flat stays separate
     expect(collapsed[3]?.ad_id).toBe("sec-same-attrs");
   });
 

@@ -1,4 +1,4 @@
-import { isValidMarketPpsm, type SnapshotRow } from "@metr-by/shared";
+import { isValidMarketPpsm, type ListingSource, type SnapshotRow } from "@metr-by/shared";
 import {
   distanceToGeoFilterMeters,
   formatRadiusLabel,
@@ -425,22 +425,67 @@ export function getActiveFilterTags(state: FilterState): ActiveFilterTag[] {
 
 export type DisplaySnapshotRow = SnapshotRow & {
   readonly duplicateCount?: number;
+  readonly clusterSources?: readonly ListingSource[];
+};
+
+type MutableDisplayRow = SnapshotRow & {
+  duplicateCount?: number;
+  clusterSources?: ListingSource[];
 };
 
 /**
- * Collapses identical new-build spam clones (same address, rooms, floor, total_floors,
- * area_total, price_usd, and business-apartment flag) into a single representative row
- * while preserving sort order and recording `duplicateCount`.
+ * Collapses duplicate rows into a single representative row while preserving sort order:
+ * - Secondary listings sharing the same verified `cluster_id` merge into 1 row showing
+ *   the lowest price and all participating portals (`clusterSources`, `duplicateCount`).
+ * - Identical new-build spam clones collapse by (address, rooms, floor, total_floors, area, price, biz).
  */
 export function collapseDuplicateNewBuilds(
   rows: readonly SnapshotRow[],
 ): DisplaySnapshotRow[] {
-  const out: Array<SnapshotRow & { duplicateCount?: number }> = [];
-  const seen = new Map<string, SnapshotRow & { duplicateCount?: number }>();
+  const out: MutableDisplayRow[] = [];
+  const seenNewBuild = new Map<string, MutableDisplayRow>();
+  const seenCluster = new Map<string, { index: number; row: MutableDisplayRow }>();
 
   for (const row of rows) {
+    const src: ListingSource = row.source ?? "kufar";
+
     if (!row.is_new_build) {
-      out.push(row);
+      const clusterKey = row.cluster_id?.trim();
+      if (clusterKey) {
+        const existing = seenCluster.get(clusterKey);
+        if (existing) {
+          const sources = existing.row.clusterSources ?? [existing.row.source ?? "kufar"];
+          if (!sources.includes(src)) {
+            sources.push(src);
+          }
+          const nextCount = (existing.row.duplicateCount ?? 1) + 1;
+          const prevPrice = existing.row.price_usd ?? Number.MAX_SAFE_INTEGER;
+          const nextPrice = row.price_usd ?? Number.MAX_SAFE_INTEGER;
+          if (nextPrice < prevPrice) {
+            const replacement: MutableDisplayRow = {
+              ...row,
+              duplicateCount: nextCount,
+              clusterSources: sources,
+            };
+            out[existing.index] = replacement;
+            existing.row = replacement;
+          } else {
+            existing.row.duplicateCount = nextCount;
+            existing.row.clusterSources = sources;
+          }
+          continue;
+        }
+        const entry: MutableDisplayRow = {
+          ...row,
+          duplicateCount: 1,
+          clusterSources: [src],
+        };
+        seenCluster.set(clusterKey, { index: out.length, row: entry });
+        out.push(entry);
+        continue;
+      }
+
+      out.push({ ...row, duplicateCount: 1, clusterSources: [src] });
       continue;
     }
 
@@ -454,12 +499,21 @@ export function collapseDuplicateNewBuilds(
       row.is_business_apartment ? 1 : 0,
     ].join("|");
 
-    const existing = seen.get(key);
+    const existing = seenNewBuild.get(key);
     if (existing) {
       existing.duplicateCount = (existing.duplicateCount ?? 1) + 1;
+      const sources = existing.clusterSources ?? [existing.source ?? "kufar"];
+      if (!sources.includes(src)) {
+        sources.push(src);
+      }
+      existing.clusterSources = sources;
     } else {
-      const entry: SnapshotRow & { duplicateCount?: number } = { ...row, duplicateCount: 1 };
-      seen.set(key, entry);
+      const entry: MutableDisplayRow = {
+        ...row,
+        duplicateCount: 1,
+        clusterSources: [src],
+      };
+      seenNewBuild.set(key, entry);
       out.push(entry);
     }
   }

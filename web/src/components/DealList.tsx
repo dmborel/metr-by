@@ -123,13 +123,19 @@ export function DealList({
 
               <div className="deal-line">
                 <div className="deal-sub-left num">
-                  <span
-                    className={`badge-src ${
-                      (row.source ?? "kufar") === "realt" ? "badge-src-realt" : "badge-src-kufar"
-                    }`}
-                  >
-                    {(row.source ?? "kufar") === "realt" ? "Realt" : "Kufar"}
-                  </span>
+                  {(row.clusterSources && row.clusterSources.length > 0
+                    ? row.clusterSources
+                    : [row.source ?? "kufar"]
+                  ).map((src) => (
+                    <span
+                      key={src}
+                      className={`badge-src ${
+                        src === "realt" ? "badge-src-realt" : "badge-src-kufar"
+                      }`}
+                    >
+                      {src === "realt" ? "Realt" : "Kufar"}
+                    </span>
+                  ))}
                   {locationLabel ? `${locationLabel} · ` : ""}
                   {row.area_total}м²
                   {floorLabel && (

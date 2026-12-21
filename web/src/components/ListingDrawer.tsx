@@ -375,38 +375,6 @@ export function ListingDrawer({
                   );
                 })()}
 
-                {detail.cluster_siblings.length > 0 && (
-                  <div className="detail-section">
-                    <div className="field-label">
-                      Другие объявления этой квартиры ({detail.cluster_siblings.length})
-                    </div>
-                    <div className="detail-list">
-                      {detail.cluster_siblings.map((s) => {
-                        const sibPortal =
-                          (s.source ?? (s.ad_id.startsWith("realt:") ? "realt" : "kufar")) === "realt"
-                            ? "Realt.by"
-                            : "Kufar";
-                        const sibDisplayId = s.ad_id.replace(/^realt:/i, "");
-                        return (
-                          <div key={s.ad_id} className="detail-list-row">
-                            <a
-                              href={s.ad_link}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="link-btn mono"
-                            >
-                              {sibPortal} #{sibDisplayId}
-                            </a>
-                            <span className="num">
-                              {s.price_usd !== null ? fmtUsd(s.price_usd) : "Договорная"}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
                 {detail.ai_verdict && (
                   <div className="detail-section">
                     <div className="field-label">Краткий разбор ИИ</div>
@@ -414,14 +382,64 @@ export function ListingDrawer({
                   </div>
                 )}
 
-                <a
-                  href={listing.ad_link}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="ext-link"
-                >
-                  Открыть на {portalName}
-                </a>
+                {(() => {
+                  const allAds = [
+                    {
+                      ad_id: listing.ad_id,
+                      source: (listing.source ??
+                        (listing.ad_id.startsWith("realt:") ? "realt" : "kufar")) as
+                        | "kufar"
+                        | "realt",
+                      ad_link: listing.ad_link,
+                      price_usd: listing.price_usd,
+                    },
+                    ...detail.cluster_siblings.map((s) => ({
+                      ad_id: s.ad_id,
+                      source: (s.source ?? (s.ad_id.startsWith("realt:") ? "realt" : "kufar")) as
+                        | "kufar"
+                        | "realt",
+                      ad_link: s.ad_link,
+                      price_usd: s.price_usd,
+                    })),
+                  ].sort(
+                    (a, b) =>
+                      (a.price_usd ?? Number.MAX_SAFE_INTEGER) -
+                      (b.price_usd ?? Number.MAX_SAFE_INTEGER),
+                  );
+
+                  const portalCounts = new Map<string, number>();
+                  for (const item of allAds) {
+                    portalCounts.set(item.source, (portalCounts.get(item.source) ?? 0) + 1);
+                  }
+
+                  return (
+                    <div className="ext-links-stack">
+                      {allAds.map((item, idx) => {
+                        const labelPortal = item.source === "realt" ? "Realt.by" : "Kufar";
+                        const dupSamePortal = (portalCounts.get(item.source) ?? 0) > 1;
+                        const shortId = item.ad_id.replace(/^realt:/i, "");
+                        const pricePart =
+                          allAds.length > 1
+                            ? ` · ${item.price_usd !== null ? fmtUsd(item.price_usd) : "Договорная"}`
+                            : "";
+                        const idPart = dupSamePortal ? ` #${shortId}` : "";
+                        return (
+                          <a
+                            key={item.ad_id}
+                            href={item.ad_link}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={idx === 0 ? "ext-link num" : "ext-link-secondary num"}
+                          >
+                            Открыть на {labelPortal}
+                            {idPart}
+                            {pricePart}
+                          </a>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
               </>
             )}
           </div>

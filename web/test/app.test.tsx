@@ -385,9 +385,9 @@ describe("Mobile-First Russian Best Deals Dashboard (ui-sdk)", () => {
     await user.type(searchInput, "https://realt.by/sale-flats/object/4245708/{Enter}");
 
     await waitFor(() => {
-      expect(screen.getByRole("link", { name: "Открыть на Realt.by" })).toBeTruthy();
+      expect(screen.getByRole("link", { name: /Открыть на Realt\.by/ })).toBeTruthy();
     });
     expect(screen.getByText(/Realt\.by #4245708/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Kufar #1094812011" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Открыть на Kufar/ })).toBeTruthy();
   });
 });
