@@ -99,6 +99,9 @@ const STREET_TYPE_TOKENS = new Set([
   "ал",
   "д",
   "дом",
+  "г",
+  "город",
+  "минск",
 ]);
 
 const STANDALONE_HOUSE_RE =

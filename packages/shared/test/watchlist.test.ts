@@ -17,6 +17,12 @@ describe("normalizeMinskAddress", () => {
     assert.deepEqual(realt1, kufar);
     assert.deepEqual(realt2, kufar);
     assert.deepEqual(plain, kufar);
+
+    // Realt.by omits the comma after "Минск"
+    const realtNoComma = normalizeMinskAddress("Минск Асаналиева ул. 30");
+    const kufarWithComma = normalizeMinskAddress("Асаналиева ул, 30, Минск");
+    assert.deepEqual(realtNoComma, { street_norm: "асаналиева", house_norm: "30" });
+    assert.deepEqual(realtNoComma, kufarWithComma);
   });
 
   it("folds ё to е and strips street-type abbreviations and districts", () => {
