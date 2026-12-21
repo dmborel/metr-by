@@ -17,7 +17,7 @@ import {
   type Tier2CacheStats,
 } from "./tier2.js";
 
-const DEDUP_APPLY_CHUNK_SIZE = 400;
+const DEDUP_APPLY_CHUNK_SIZE = 150;
 
 interface BigQueryDedupRow {
   readonly ad_id: string;
@@ -277,16 +277,22 @@ export async function runDedupSync(config: CollectorConfig): Promise<void> {
         i * DEDUP_APPLY_CHUNK_SIZE,
         (i + 1) * DEDUP_APPLY_CHUNK_SIZE,
       );
-      const isFinal = i === totalChunks - 1;
       const resp = await workerClient.postDedupApply({
         assignments: assignSlice,
         clusters: clusterSlice,
-        rebuild_snapshots: isFinal,
+        rebuild_snapshots: false,
       });
       listingsUpdated += resp.listings_updated;
       clustersUpserted += resp.clusters_upserted;
-      snapshotsUpdated += resp.snapshots_updated;
     }
+
+    // Rebuild snapshots in its own dedicated Worker request to stay within CF Free Tier 10ms CPU budget
+    const rebuildResp = await workerClient.postDedupApply({
+      assignments: [],
+      clusters: [],
+      rebuild_snapshots: true,
+    });
+    snapshotsUpdated = rebuildResp.snapshots_updated;
   }
 
   console.log(

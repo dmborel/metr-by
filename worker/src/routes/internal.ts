@@ -175,7 +175,7 @@ export async function handlePostDedupApply(
   let listingsUpdated = 0;
   let clustersUpserted = 0;
 
-  const ASSIGN_BATCH = 100;
+  const ASSIGN_BATCH = 50;
   for (let i = 0; i < assignments.length; i += ASSIGN_BATCH) {
     const batchJson = JSON.stringify(assignments.slice(i, i + ASSIGN_BATCH));
     const res = await env.DB.prepare(
