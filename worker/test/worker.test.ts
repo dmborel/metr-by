@@ -424,4 +424,40 @@ describe("Worker internal & public API contracts (US3)", () => {
     assert.equal(errRes.status, 200);
     assert.deepEqual(await errRes.json(), { suggestions: [], degraded: true });
   });
+
+  it("applies delta cluster assignments and upserts clusters via POST /internal/dedup-apply", async () => {
+    const db = createInMemoryD1();
+    const env = { DB: db, INTERNAL_INGEST_TOKEN: "secret-token" };
+    const authHeaders = {
+      Authorization: "Bearer secret-token",
+      "Content-Type": "application/json",
+    };
+
+    const res = await handleRequest(
+      new Request("http://localhost/internal/dedup-apply", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          assignments: [{ ad_id: "1001", cluster_id: "c-1001" }],
+          clusters: [
+            {
+              cluster_id: "c-1001",
+              canonical_ad_id: "1001",
+              first_seen_at: "2026-12-20T00:00:00.000Z",
+              member_count: 2,
+              min_price_usd: 90000,
+              max_price_usd: 95000,
+              updated_at: "2026-12-21T00:00:00.000Z",
+            },
+          ],
+          rebuild_snapshots: false,
+        }),
+      }),
+      env,
+    );
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { ok: boolean; clusters_upserted: number };
+    assert.equal(body.ok, true);
+    assert.equal(body.clusters_upserted, 1);
+  });
 });

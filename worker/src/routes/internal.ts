@@ -209,6 +209,7 @@ export async function handlePostDedupApply(
          json_extract(value, '$.max_price_usd'),
          json_extract(value, '$.updated_at')
        FROM json_each(?)
+       WHERE true
        ON CONFLICT(cluster_id) DO UPDATE SET
          canonical_ad_id = excluded.canonical_ad_id,
          first_seen_at = MIN(clusters.first_seen_at, excluded.first_seen_at),
