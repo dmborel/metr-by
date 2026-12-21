@@ -1,9 +1,13 @@
 import { ANALYTICS_SNAPSHOT_KEY, AllSnapshotKeySchema } from "@metr-by/shared";
 import { jsonResponse, type WorkerEnv } from "../env.js";
 
-const SNAPSHOT_CACHE_CONTROL = "public, max-age=21600";
+const SNAPSHOT_CACHE_CONTROL = "private, no-cache";
 const IMAGE_PROXY_CACHE_CONTROL = "public, max-age=604800";
 const ALLOWED_IMAGE_HOSTS = new Set(["cdn.realt.by", "static.realt.by", "realt.by"]);
+
+function isAllowedImageUrl(url: URL): boolean {
+  return url.protocol === "https:" && ALLOWED_IMAGE_HOSTS.has(url.hostname.toLowerCase());
+}
 
 export async function handleProxyImage(rawUrl: string): Promise<Response> {
   let target: URL;
@@ -13,19 +17,37 @@ export async function handleProxyImage(rawUrl: string): Promise<Response> {
     return jsonResponse({ error: "invalid_url" }, 400);
   }
 
-  if (target.protocol !== "https:" || !ALLOWED_IMAGE_HOSTS.has(target.hostname.toLowerCase())) {
+  if (!isAllowedImageUrl(target)) {
     return jsonResponse({ error: "forbidden_host" }, 403);
   }
 
-  const upstream = await fetch(target.toString(), {
+  const fetchOpts = {
     headers: {
       "User-Agent":
         "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
       Referer: "https://realt.by/",
       Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
     },
-    redirect: "follow",
-  });
+    redirect: "manual" as const,
+  };
+
+  let upstream = await fetch(target.toString(), fetchOpts);
+  if (upstream.status >= 300 && upstream.status < 400) {
+    const location = upstream.headers.get("Location");
+    if (!location) {
+      return new Response(null, { status: 502 });
+    }
+    let redirectUrl: URL;
+    try {
+      redirectUrl = new URL(location, target);
+    } catch {
+      return new Response(null, { status: 502 });
+    }
+    if (!isAllowedImageUrl(redirectUrl)) {
+      return jsonResponse({ error: "forbidden_host" }, 403);
+    }
+    upstream = await fetch(redirectUrl.toString(), fetchOpts);
+  }
 
   if (!upstream.ok || !upstream.body) {
     return new Response(null, { status: upstream.status === 404 ? 404 : 502 });
@@ -77,11 +99,17 @@ export async function handleGetSnapshot(
     return jsonResponse({ error: "snapshot_not_found" }, 404);
   }
 
+  const etag = `"snap-${parsedKey.data}-${row.updated_at}"`;
   const headers: Record<string, string> = {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": SNAPSHOT_CACHE_CONTROL,
+    ETag: etag,
     "X-Snapshot-Updated-At": row.updated_at,
   };
+
+  if (request?.headers.get("If-None-Match") === etag) {
+    return new Response(null, { status: 304, headers });
+  }
 
   if (row.body.startsWith("gz:")) {
     const gzipBytes = decodeBase64Bytes(row.body.slice(3));

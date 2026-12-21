@@ -6,7 +6,7 @@ Minsk Real Estate Analytics & Deal Finder (`https://github.com/dmborel/metr-by.g
 - **Never install Node on the host:** Run all `npm`, `tsc`, `wrangler`, and test commands inside the Dev Container (`mcr.microsoft.com/devcontainers/typescript-node:22`) or Docker.
 - **Keep `node_modules` off the Mac host:** Always mount the Docker named volume `-v metr-by-node-modules:/workspaces/metr-by/node_modules` when running Docker commands from the host so packages and Linux `sharp` binaries stay inside Docker.
 - **Always confirm before deploying or pushing:** Never run `git push origin main`, `wrangler deploy`, remote D1 migrations, or destructive GCP changes without explicit user confirmation.
-- **Respect Kufar API politeness & compliance:** Send browser `User-Agent`, `Origin: https://re.kufar.by`, `Referer: https://re.kufar.by/`, `Accept-Encoding: gzip`; throttle `~1 req/sec` with jitter; never bypass WAFs or CAPTCHAs. *(Verified: GCP Cloud Run `europe-north1` and `us-central1` receive HTTP 403 from `api.kufar.by` due to GCP ASN blocking; run `collector/` locally or on a non-blocked host.)*
+- **Respect Kufar API politeness & compliance:** Send browser `User-Agent`, `Origin: https://re.kufar.by`, `Referer: https://re.kufar.by/`, `Accept-Encoding: gzip`; throttle `~1 req/sec` with jitter; never bypass WAFs or CAPTCHAs. *(Verified: GCP Cloud Run receives HTTP 403 from `api.kufar.by` due to GCP ASN blocking; scheduled collection runs keyless on GitHub Actions via `.github/workflows/sync-pipeline.yml`.)*
 - **Keep Git commits clean:** Never commit `node_modules/`, `dist/`, `.wrangler/`, `data/`, `.env`, or `.dev.vars`.
 - **UI, Design Mockups & Copy:** Before editing `web/`, creating HTML design mockups, or writing Telegram UI copy, read `docs/design/ui-guidelines.md` and `.agents/skills/ui-sdk/SKILL.md` (strict `ui-sdk` primitives, Russian UI copy, mobile-first `672px` layout, lightweight inline SVG charts).
 
@@ -21,7 +21,7 @@ Minsk Real Estate Analytics & Deal Finder (`https://github.com/dmborel/metr-by.g
 - **Cloudflare Free Tier (\$0/mo):**
   - Keep **≤ 3 secondary indexes** on D1 `listings`: `(yandex_building_key, rooms, floor)`, `(status, is_new_build)`, `(cluster_id)`. Never index `size` or `year_built` or store `raw_payload_json` in D1.
   - Batch upserts via `json_each(?)` (50–100 rows/query).
-  - Serve dashboard data from the 5-row D1 `snapshots` table (`r1_sec`, `r1_new`, `r2`, `r3`, `r4plus`) + `daily_stats` + `price_events_90d` with `Cache-Control: public, max-age=21600`.
+  - Serve dashboard data from the D1 `snapshots` table (`r1_sec`, `r1_new`, `r2`, `r3`, `r4plus`, `daily_stats`, `price_events_90d`, `analytics_v1`) with `ETag` + `Cache-Control: private, no-cache` (`304 Not Modified`).
 - **GCP (`metr-by-prod`, hard cap ≤ \$10/mo):**
   - Stage `.ndjson.gz` in GCS (14-day lifecycle) and load into BigQuery (`flats_daily_snapshots`, `flats_raw_changelog`) using **free Batch Load jobs only** — never paid Streaming Inserts.
 - **Kufar & Price Logic:**

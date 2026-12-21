@@ -261,32 +261,34 @@ export async function runDedupSync(config: CollectorConfig): Promise<void> {
   let clustersUpserted = 0;
   let snapshotsUpdated = 0;
 
-  if (!config.dryRun && (changedAssignments.length > 0 || clustersToUpsert.length > 0)) {
+  if (!config.dryRun) {
     const workerClient = new WorkerClient(config.workerUrl, config.internalIngestToken);
-    const totalChunks = Math.max(
-      1,
-      Math.ceil(changedAssignments.length / DEDUP_APPLY_CHUNK_SIZE),
-      Math.ceil(clustersToUpsert.length / DEDUP_APPLY_CHUNK_SIZE),
-    );
-    for (let i = 0; i < totalChunks; i++) {
-      const assignSlice = changedAssignments.slice(
-        i * DEDUP_APPLY_CHUNK_SIZE,
-        (i + 1) * DEDUP_APPLY_CHUNK_SIZE,
+    if (changedAssignments.length > 0 || clustersToUpsert.length > 0) {
+      const totalChunks = Math.max(
+        1,
+        Math.ceil(changedAssignments.length / DEDUP_APPLY_CHUNK_SIZE),
+        Math.ceil(clustersToUpsert.length / DEDUP_APPLY_CHUNK_SIZE),
       );
-      const clusterSlice = clustersToUpsert.slice(
-        i * DEDUP_APPLY_CHUNK_SIZE,
-        (i + 1) * DEDUP_APPLY_CHUNK_SIZE,
-      );
-      const resp = await workerClient.postDedupApply({
-        assignments: assignSlice,
-        clusters: clusterSlice,
-        rebuild_snapshots: false,
-      });
-      listingsUpdated += resp.listings_updated;
-      clustersUpserted += resp.clusters_upserted;
+      for (let i = 0; i < totalChunks; i++) {
+        const assignSlice = changedAssignments.slice(
+          i * DEDUP_APPLY_CHUNK_SIZE,
+          (i + 1) * DEDUP_APPLY_CHUNK_SIZE,
+        );
+        const clusterSlice = clustersToUpsert.slice(
+          i * DEDUP_APPLY_CHUNK_SIZE,
+          (i + 1) * DEDUP_APPLY_CHUNK_SIZE,
+        );
+        const resp = await workerClient.postDedupApply({
+          assignments: assignSlice,
+          clusters: clusterSlice,
+          rebuild_snapshots: false,
+        });
+        listingsUpdated += resp.listings_updated;
+        clustersUpserted += resp.clusters_upserted;
+      }
     }
 
-    // Rebuild snapshots in its own dedicated Worker request to stay within CF Free Tier 10ms CPU budget
+    // Rebuild snapshots once at the end of the pipeline in its own dedicated Worker request
     const rebuildResp = await workerClient.postDedupApply({
       assignments: [],
       clusters: [],

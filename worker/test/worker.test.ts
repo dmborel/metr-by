@@ -166,10 +166,19 @@ describe("Worker internal & public API contracts (US3)", () => {
     assert.equal(body.snapshots_updated, 1);
     assert.equal(body.listings_inactivated, 0);
 
-    // Snapshot serves with 6h Cache-Control
+    // Snapshot serves with ETag + private, no-cache revalidation
     const snapRes = await handleRequest(new Request("http://local/api/snapshot/r1_sec"), env);
     assert.equal(snapRes.status, 200);
-    assert.equal(snapRes.headers.get("Cache-Control"), "public, max-age=21600");
+    assert.equal(snapRes.headers.get("Cache-Control"), "private, no-cache");
+    const snapEtag = snapRes.headers.get("ETag");
+    assert.ok(snapEtag);
+    const notModRes = await handleRequest(
+      new Request("http://local/api/snapshot/r1_sec", {
+        headers: { "If-None-Match": snapEtag },
+      }),
+      env,
+    );
+    assert.equal(notModRes.status, 304);
 
     // Gzip-wrapped large snapshot ("gz:<base64>") round-trips transparently as plain JSON
     const gzPayload = JSON.stringify({ key: "r1_new", count: 9999 });

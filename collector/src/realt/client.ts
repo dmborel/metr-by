@@ -107,6 +107,7 @@ export async function bootstrapRealtLookups(): Promise<RealtBootstrapLookups> {
       "Accept-Language": REALT_HEADERS["Accept-Language"]!,
       "Accept-Encoding": "gzip, deflate, br",
     },
+    signal: AbortSignal.timeout(15_000),
   });
 
   if (!res.ok) {
@@ -128,13 +129,27 @@ export interface RealtSweepResult {
   readonly error?: string;
 }
 
-async function fetchRealtGraphqlPage(page: number, pageSize: number): Promise<{
+async function fetchRealtGraphqlPage(
+  page: number,
+  pageSize: number,
+  sortByUpdated = false,
+): Promise<{
   results: unknown[];
   totalCount: number;
 }> {
   let lastError: unknown;
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
     try {
+      const dataPayload: Record<string, unknown> = {
+        where: {
+          category: REALT_FLATS_CATEGORY,
+          addressV2: [{ townUuid: REALT_MINSK_TOWN_UUID }],
+        },
+        pagination: { page, pageSize },
+      };
+      if (sortByUpdated) {
+        dataPayload.sort = [{ by: "updatedAt", order: "DESC" }];
+      }
       const res = await fetch(REALT_GRAPHQL_URL, {
         method: "POST",
         headers: {
@@ -143,17 +158,10 @@ async function fetchRealtGraphqlPage(page: number, pageSize: number): Promise<{
         },
         body: JSON.stringify({
           operationName: "searchObjects",
-          variables: {
-            data: {
-              where: {
-                category: REALT_FLATS_CATEGORY,
-                addressV2: [{ townUuid: REALT_MINSK_TOWN_UUID }],
-              },
-              pagination: { page, pageSize },
-            },
-          },
+          variables: { data: dataPayload },
           query: SEARCH_OBJECTS_QUERY,
         }),
+        signal: AbortSignal.timeout(15_000),
       });
 
       if (res.status === 403) {
@@ -207,10 +215,12 @@ async function fetchRealtGraphqlPage(page: number, pageSize: number): Promise<{
 export async function sweepRealtMinsk(options?: {
   limitPages?: number | null;
   pageSize?: number;
+  sortByUpdated?: boolean;
 }): Promise<RealtSweepResult> {
   const lookups = await bootstrapRealtLookups();
   const pageSize = options?.pageSize ?? DEFAULT_PAGE_SIZE;
   const maxPages = options?.limitPages ?? 200;
+  const sortByUpdated = options?.sortByUpdated ?? false;
 
   const items: RawFetchedAd[] = [];
   const seenIds = new Set<string>();
@@ -222,7 +232,7 @@ export async function sweepRealtMinsk(options?: {
   try {
     for (let page = 1; page <= maxPages; page++) {
       await sleep(jitteredDelayMs());
-      const { results, totalCount } = await fetchRealtGraphqlPage(page, pageSize);
+      const { results, totalCount } = await fetchRealtGraphqlPage(page, pageSize, sortByUpdated);
       pagesFetched++;
       if (totalCount > 0) totalReported = totalCount;
       adsRawCount += results.length;

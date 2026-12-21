@@ -17,7 +17,10 @@ const GeminiOutputSchema = z.object({
 
 async function fetchImageBase64(path: string): Promise<string | null> {
   try {
-    const res = await fetch(kufarThumbUrl(path), { headers: KUFAR_HEADERS });
+    const res = await fetch(kufarThumbUrl(path), {
+      headers: KUFAR_HEADERS,
+      signal: AbortSignal.timeout(10_000),
+    });
     if (!res.ok) return null;
     const buf = Buffer.from(await res.arrayBuffer());
     return buf.toString("base64");
@@ -75,6 +78,7 @@ export async function analyzeShortlistedDeals(
           contents: [{ parts: [{ text: prompt }, ...thumbParts] }],
           generationConfig: { responseMimeType: "application/json" },
         }),
+        signal: AbortSignal.timeout(30_000),
       });
 
       if (!res.ok) continue;

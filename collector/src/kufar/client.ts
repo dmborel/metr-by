@@ -86,7 +86,10 @@ async function fetchJsonWithRetries(url: string, maxAttempts = 3): Promise<unkno
   let lastError: unknown;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      const res = await fetch(url, { headers: KUFAR_HEADERS });
+      const res = await fetch(url, {
+        headers: KUFAR_HEADERS,
+        signal: AbortSignal.timeout(15_000),
+      });
       if (res.status === 403 || res.status === 429) {
         const snippet = (await res.text()).slice(0, 160);
         throw new Error(`HTTP ${res.status} from Kufar (${snippet})`);

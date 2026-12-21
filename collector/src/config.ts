@@ -17,6 +17,7 @@ export interface CollectorConfig {
   readonly limitPages: number | null;
   readonly skipAi: boolean;
   readonly skipImages: boolean;
+  readonly skipRebuild: boolean;
   readonly dryRun: boolean;
   readonly localFixture: boolean;
   readonly workerUrl: string;
@@ -40,6 +41,7 @@ export function parseCollectorConfig(
   let limitPages: number | null = null;
   let skipAi = false;
   let skipImages = false;
+  let skipRebuild = false;
   let dryRun = false;
   let localFixture = false;
 
@@ -89,6 +91,8 @@ export function parseCollectorConfig(
       skipAi = true;
     } else if (arg === "--skip-images") {
       skipImages = true;
+    } else if (arg === "--skip-rebuild") {
+      skipRebuild = true;
     } else if (arg === "--dry-run") {
       dryRun = true;
     } else if (arg === "--local-fixture") {
@@ -108,6 +112,7 @@ export function parseCollectorConfig(
     limitPages,
     skipAi,
     skipImages,
+    skipRebuild,
     dryRun,
     localFixture,
     workerUrl: (env.WORKER_URL ?? "http://127.0.0.1:8787").replace(/\/+$/, ""),

@@ -61,7 +61,7 @@ jobs:
           GCS_STAGING_BUCKET: metr-by-staging-eu-north1
           BQ_DATASET: metr_by
         run: |
-          node collector/dist/src/index.js --mode=full --source=kufar --skip-images --skip-ai
+          node collector/dist/src/index.js --mode=full --source=kufar --skip-images --skip-ai --skip-rebuild
 
       - name: 2. Sweep Realt.by (Worker D1 + BigQuery)
         env:
@@ -72,7 +72,7 @@ jobs:
           GCS_STAGING_BUCKET: metr-by-staging-eu-north1
           BQ_DATASET: metr_by
         run: |
-          node collector/dist/src/index.js --mode=full --source=realt --skip-images --skip-ai
+          node collector/dist/src/index.js --mode=full --source=realt --skip-images --skip-ai --skip-rebuild
 
       - name: Restore Tier-2 photo hash cache
         uses: actions/cache@v4

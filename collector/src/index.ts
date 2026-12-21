@@ -142,7 +142,10 @@ async function main(): Promise<void> {
   }
 
   if (includeRealt) {
-    const realtRes = await sweepRealtMinsk({ limitPages: config.limitPages });
+    const realtRes = await sweepRealtMinsk({
+      limitPages: config.limitPages,
+      sortByUpdated: config.mode === "inc",
+    });
     realtMetadata = realtRes.lookups;
     totalRawAds += realtRes.adsRawCount;
     totalSkipped += realtRes.adsSkipped;
@@ -199,19 +202,54 @@ async function main(): Promise<void> {
   }
 
   // 3. Deduplication (Tier-1 + optional lazy Tier-2)
+  // When --skip-images is set (e.g. separate Kufar/Realt sweeps before --mode=dedup),
+  // preserve existing merged cluster_ids from Worker state instead of resetting them to singletons.
   const listings = fetchedItems.map((i) => i.listing);
-  const tier1Pairs = findTier1CandidatePairs(listings);
-  const verifiedPairs = config.skipImages ? [] : await verifyTier2Pairs(tier1Pairs);
-
   const priorFirstSeen = new Map<string, string>();
   for (const [adId, st] of priorStateByAd.entries()) {
     priorFirstSeen.set(adId, st.first_seen_at);
   }
 
-  const clustering = buildClusters(listings, verifiedPairs, priorFirstSeen, finishedAt);
-  console.log(
-    `[collector] dedup: tier1_pairs=${tier1Pairs.length} verified_pairs=${verifiedPairs.length} clusters=${clustering.clusters.length}`,
-  );
+  let clustering: ReturnType<typeof buildClusters>;
+  if (config.skipImages) {
+    const nowMs = Date.parse(finishedAt);
+    const clusterIdByAd = new Map<string, string>();
+    const cdomDaysByCluster = new Map<string, number>();
+    const newSingletons: ReturnType<typeof buildClusters>["clusters"] = [];
+    for (const l of listings) {
+      const prior = priorStateByAd.get(l.ad_id);
+      const cid = prior?.cluster_id || `c-${l.ad_id}`;
+      const firstSeen = prior?.first_seen_at ?? finishedAt;
+      const firstMs = Date.parse(firstSeen);
+      const cdom = Number.isFinite(firstMs)
+        ? Math.max(0, Math.floor((nowMs - firstMs) / 86_400_000))
+        : 0;
+      clusterIdByAd.set(l.ad_id, cid);
+      cdomDaysByCluster.set(cid, Math.max(cdomDaysByCluster.get(cid) ?? 0, cdom));
+      if (!prior) {
+        newSingletons.push({
+          cluster_id: cid,
+          canonical_ad_id: l.ad_id,
+          first_seen_at: firstSeen,
+          member_count: 1,
+          min_price_usd: l.price_usd,
+          max_price_usd: l.price_usd,
+          updated_at: finishedAt,
+        });
+      }
+    }
+    clustering = { clusterIdByAd, clusters: newSingletons, cdomDaysByCluster };
+    console.log(
+      `[collector] dedup: skipped (--skip-images), preserved prior cluster_ids (new_singletons=${newSingletons.length})`,
+    );
+  } else {
+    const tier1Pairs = findTier1CandidatePairs(listings);
+    const verifiedPairs = await verifyTier2Pairs(tier1Pairs);
+    clustering = buildClusters(listings, verifiedPairs, priorFirstSeen, finishedAt);
+    console.log(
+      `[collector] dedup: tier1_pairs=${tier1Pairs.length} verified_pairs=${verifiedPairs.length} clusters=${clustering.clusters.length}`,
+    );
+  }
 
   // 4. FX-aware price history + Deal scoring + Delta computation
   const peerMedians = computePeerMedianPpsm(fetchedItems);
@@ -450,7 +488,8 @@ async function main(): Promise<void> {
   const hasOtherSourceActive = [...priorStateByAd.values()].some(
     (entry) => config.source !== "all" && entry.source !== config.source,
   );
-  const shouldPushSnapshots = !hasOtherSourceActive;
+  const shouldPushSnapshots = !config.skipRebuild && !hasOtherSourceActive;
+  const shouldRebuildSnapshots = !config.skipRebuild && hasOtherSourceActive;
 
   // Delta-filter clusters so D1 Free Tier writes only touch clusters affected by deltaListings
   // (or newly created cluster_ids not present in priorStateByAd).
@@ -479,7 +518,7 @@ async function main(): Promise<void> {
     ai_verdicts: aiVerdicts,
     seen_ad_ids: runType === "full_sharded" && status === "ok" ? fetchedItems.map((i) => i.listing.ad_id) : undefined,
     snapshots: shouldPushSnapshots ? snapshots : undefined,
-    rebuild_snapshots: !shouldPushSnapshots,
+    rebuild_snapshots: shouldRebuildSnapshots,
   });
 
   console.log(
