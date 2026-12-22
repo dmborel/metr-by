@@ -211,6 +211,73 @@ describe("Filter, sort & KPI summary engine", () => {
     expect(collapsed[3]?.ad_id).toBe("sec-same-attrs");
   });
 
+  it("merges new-build clones with normalized street names, rounded area, and <=2% FX price jitter", () => {
+    const turovskogoKufar: SnapshotRow = {
+      ...SAMPLE[0]!,
+      ad_id: "kufar-tur-1",
+      source: "kufar",
+      cluster_id: "c-kufar-tur-1",
+      is_new_build: true,
+      address: "Кирилла Туровского ул, 18, Минск",
+      rooms: 1,
+      floor: 2,
+      total_floors: null,
+      area_total: 165.9,
+      price_usd: asUsdDollars(265188),
+    };
+    const turovskogoRealt: SnapshotRow = {
+      ...turovskogoKufar,
+      ad_id: "realt:tur-1",
+      source: "realt",
+      cluster_id: "c-realt-tur-1",
+      address: "Минск Туровского ул. 18",
+      area_total: 165.0,
+      price_usd: asUsdDollars(264318),
+    };
+    const savickogoA: SnapshotRow = {
+      ...SAMPLE[0]!,
+      ad_id: "realt:sav-1",
+      source: "realt",
+      cluster_id: "c-realt-sav-1",
+      is_new_build: true,
+      address: "Минск Савицкого ул. 27",
+      rooms: 1,
+      floor: 8,
+      total_floors: 15,
+      area_total: 78,
+      price_usd: asUsdDollars(93622),
+    };
+    const savickogoB: SnapshotRow = {
+      ...savickogoA,
+      ad_id: "realt:sav-2",
+      cluster_id: "c-realt-sav-2",
+      price_usd: asUsdDollars(93314),
+    };
+    const savickogoExpensive: SnapshotRow = {
+      ...savickogoA,
+      ad_id: "realt:sav-3",
+      cluster_id: "c-realt-sav-3",
+      price_usd: asUsdDollars(105000), // > 2% diff -> stays separate
+    };
+
+    const collapsed = collapseDuplicateNewBuilds([
+      turovskogoKufar,
+      turovskogoRealt,
+      savickogoA,
+      savickogoB,
+      savickogoExpensive,
+    ]);
+
+    expect(collapsed.length).toBe(3);
+    expect(collapsed[0]?.ad_id).toBe("realt:tur-1");
+    expect(collapsed[0]?.duplicateCount).toBe(2);
+    expect(collapsed[0]?.clusterSources).toEqual(["kufar", "realt"]);
+    expect(collapsed[1]?.ad_id).toBe("realt:sav-2");
+    expect(collapsed[1]?.duplicateCount).toBe(2);
+    expect(collapsed[2]?.ad_id).toBe("realt:sav-3");
+    expect(collapsed[2]?.duplicateCount).toBe(1);
+  });
+
   it("filters by source portal (all, kufar, realt) and builds removable tag", () => {
     const mixed = [
       { ...SAMPLE[0]!, ad_id: "k1", source: "kufar" as const },

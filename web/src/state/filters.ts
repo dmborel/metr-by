@@ -1,4 +1,9 @@
-import { isValidMarketPpsm, type ListingSource, type SnapshotRow } from "@metr-by/shared";
+import {
+  isValidMarketPpsm,
+  normalizeMinskAddress,
+  type ListingSource,
+  type SnapshotRow,
+} from "@metr-by/shared";
 import {
   distanceToGeoFilterMeters,
   formatRadiusLabel,
@@ -433,17 +438,35 @@ type MutableDisplayRow = SnapshotRow & {
   clusterSources?: ListingSource[];
 };
 
+function newBuildBuildingKey(address: string | null): string {
+  if (!address) return "";
+  const norm = normalizeMinskAddress(address);
+  if (norm.street_norm) {
+    const surname = norm.street_norm.split(" ").pop() ?? norm.street_norm;
+    return `${surname}|${norm.house_norm ?? ""}`;
+  }
+  return address.trim().toLowerCase();
+}
+
+function pricesWithinTwoPercent(a: number | null, b: number | null): boolean {
+  if (a === null && b === null) return true;
+  if (a === null || b === null) return false;
+  if (a <= 0 || b <= 0) return a === b;
+  return Math.abs(a - b) / Math.max(a, b) <= 0.02;
+}
+
 /**
  * Collapses duplicate rows into a single representative row while preserving sort order:
  * - Secondary listings sharing the same verified `cluster_id` merge into 1 row showing
  *   the lowest price and all participating portals (`clusterSources`, `duplicateCount`).
- * - Identical new-build spam clones collapse by (address, rooms, floor, total_floors, area, price, biz).
+ * - New-build clones collapse by normalized building (surname + house), rooms, floor,
+ *   total_floors, rounded area (±1m²), business-apartment flag, and price within 2% FX jitter.
  */
 export function collapseDuplicateNewBuilds(
   rows: readonly SnapshotRow[],
 ): DisplaySnapshotRow[] {
   const out: MutableDisplayRow[] = [];
-  const seenNewBuild = new Map<string, MutableDisplayRow>();
+  const seenNewBuild = new Map<string, Array<{ index: number; row: MutableDisplayRow }>>();
   const seenCluster = new Map<string, { index: number; row: MutableDisplayRow }>();
 
   for (const row of rows) {
@@ -490,30 +513,47 @@ export function collapseDuplicateNewBuilds(
     }
 
     const key = [
-      (row.address ?? "").trim().toLowerCase(),
+      newBuildBuildingKey(row.address),
       row.rooms,
       row.floor ?? "",
       row.total_floors ?? "",
-      row.area_total,
-      row.price_usd ?? "",
       row.is_business_apartment ? 1 : 0,
     ].join("|");
 
-    const existing = seenNewBuild.get(key);
+    const bucket = seenNewBuild.get(key) ?? [];
+    const existing = bucket.find(
+      (b) =>
+        Math.abs(b.row.area_total - row.area_total) <= 1.0 &&
+        pricesWithinTwoPercent(b.row.price_usd, row.price_usd),
+    );
     if (existing) {
-      existing.duplicateCount = (existing.duplicateCount ?? 1) + 1;
-      const sources = existing.clusterSources ?? [existing.source ?? "kufar"];
+      const nextCount = (existing.row.duplicateCount ?? 1) + 1;
+      const sources = existing.row.clusterSources ?? [existing.row.source ?? "kufar"];
       if (!sources.includes(src)) {
         sources.push(src);
       }
-      existing.clusterSources = sources;
+      const prevPrice = existing.row.price_usd ?? Number.MAX_SAFE_INTEGER;
+      const nextPrice = row.price_usd ?? Number.MAX_SAFE_INTEGER;
+      if (nextPrice < prevPrice) {
+        const replacement: MutableDisplayRow = {
+          ...row,
+          duplicateCount: nextCount,
+          clusterSources: sources,
+        };
+        out[existing.index] = replacement;
+        existing.row = replacement;
+      } else {
+        existing.row.duplicateCount = nextCount;
+        existing.row.clusterSources = sources;
+      }
     } else {
       const entry: MutableDisplayRow = {
         ...row,
         duplicateCount: 1,
         clusterSources: [src],
       };
-      seenNewBuild.set(key, entry);
+      bucket.push({ index: out.length, row: entry });
+      seenNewBuild.set(key, bucket);
       out.push(entry);
     }
   }

@@ -288,11 +288,37 @@ export interface Tier2Options {
   readonly logProgress?: boolean;
 }
 
+export function isHighConfidenceCrossPortalMatch(pair: CandidatePair): boolean {
+  const { a, b } = pair;
+  if (a.source === b.source) return false;
+  if (a.total_floors === null || b.total_floors === null || a.total_floors !== b.total_floors) {
+    return false;
+  }
+  if (Math.abs(a.area_total - b.area_total) > 0.5) return false;
+  if (a.price_usd === null || b.price_usd === null || a.price_usd <= 0 || b.price_usd <= 0) {
+    return false;
+  }
+  const priceDiffRatio = Math.abs(a.price_usd - b.price_usd) / Math.max(a.price_usd, b.price_usd);
+  if (priceDiffRatio > 0.03) return false;
+
+  if (!a.address || !b.address) return false;
+  const na = normalizeMinskAddress(a.address);
+  const nb = normalizeMinskAddress(b.address);
+  if (!na.street_norm || !nb.street_norm || !na.house_norm || !nb.house_norm) return false;
+  if (na.house_norm !== nb.house_norm) return false;
+
+  if (na.street_norm === nb.street_norm) return true;
+  // Match surname-only Realt street names against full Kufar names (e.g. "туровского" vs "кирилла туровского")
+  const lastA = na.street_norm.split(" ").pop();
+  const lastB = nb.street_norm.split(" ").pop();
+  return Boolean(lastA && lastB && lastA.length >= 4 && lastA === lastB);
+}
+
 /**
  * Lazy Tier-2 visual verification for secondary-market Tier-1 candidate pairs.
- * Downloads up to 3 thumbs per candidate ad on demand (reusing `pathHashCache` when available),
- * respects polite download/time budgets, filters template images (DF >= 4),
- * and returns pairs with >= 2 non-template visual matches (Hamming <= 8).
+ * Auto-verifies high-confidence cross-portal exact matches (same building, floor, total_floors,
+ * area <= 0.5m², price <= 3%) without downloading photos, then downloads up to 4 thumbs per
+ * remaining ambiguous candidate ad (reusing `pathHashCache`), respecting polite budgets.
  */
 export async function verifyTier2Pairs(
   pairs: readonly CandidatePair[],
@@ -303,9 +329,29 @@ export async function verifyTier2Pairs(
 ): Promise<CandidatePair[]> {
   if (pairs.length === 0) return [];
 
+  const autoVerified: CandidatePair[] = [];
+  const visualPairs: CandidatePair[] = [];
+  for (const p of pairs) {
+    if (isHighConfidenceCrossPortalMatch(p)) {
+      autoVerified.push(p);
+    } else {
+      visualPairs.push(p);
+    }
+  }
+
+  if (options?.logProgress && autoVerified.length > 0) {
+    console.log(
+      `[dedup-tier2] auto_verified_cross_portal=${autoVerified.length} visual_pairs=${visualPairs.length}`,
+    );
+  }
+
+  if (visualPairs.length === 0) {
+    return autoVerified;
+  }
+
   const hashesByAd = new Map<string, readonly ImageHashPair[]>(precomputedHashes ?? []);
   const candidateAds = new Map<string, NormalizedListing>();
-  for (const p of pairs) {
+  for (const p of visualPairs) {
     candidateAds.set(p.a.ad_id, p.a);
     candidateAds.set(p.b.ad_id, p.b);
   }
@@ -369,9 +415,9 @@ export async function verifyTier2Pairs(
   }
 
   const templateHashes = findTemplateHashes(hashesByAd);
-  const verified: CandidatePair[] = [];
+  const verified: CandidatePair[] = [...autoVerified];
 
-  for (const pair of pairs) {
+  for (const pair of visualPairs) {
     const imgsA = hashesByAd.get(pair.a.ad_id) ?? [];
     const imgsB = hashesByAd.get(pair.b.ad_id) ?? [];
     let sameExactAddress = pair.matchReason === "yandex_key" || pair.matchReason === "exact_address";

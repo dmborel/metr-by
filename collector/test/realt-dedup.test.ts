@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { asUsdDollars, type NormalizedListing } from "@metr-by/shared";
 import { findTier1CandidatePairs } from "../src/dedup/tier1.js";
+import { isHighConfidenceCrossPortalMatch } from "../src/dedup/tier2.js";
 import { buildClusters } from "../src/dedup/cluster.js";
 
 function makeFlat(overrides: Partial<NormalizedListing> & { ad_id: string }): NormalizedListing {
@@ -84,4 +85,51 @@ test("cross-portal Tier-1 dedup matches Kufar and Realt.by listings for the same
   assert.equal(cluster.min_price_usd, 95000);
   assert.equal(cluster.max_price_usd, 98000);
   assert.equal(clustering.cdomDaysByCluster.get(cluster.cluster_id), 11);
+});
+
+test("isHighConfidenceCrossPortalMatch auto-verifies exact cross-portal secondary pairs and rejects ambiguous ones", () => {
+  const kufarVeliko = makeFlat({
+    ad_id: "109123456",
+    source: "kufar",
+    address: "Великоморская ул, 12, Минск",
+    rooms: 1,
+    area_total: 43.5,
+    floor: 8,
+    total_floors: 9,
+    price_usd: asUsdDollars(99167),
+  });
+  const realtVeliko = makeFlat({
+    ad_id: "realt:555111",
+    source: "realt",
+    address: "Минск Великоморская ул. 12",
+    rooms: 1,
+    area_total: 43.5,
+    floor: 8,
+    total_floors: 9,
+    price_usd: asUsdDollars(98997),
+  });
+  assert.equal(
+    isHighConfidenceCrossPortalMatch({ a: kufarVeliko, b: realtVeliko, matchReason: "geo_150m" }),
+    true,
+  );
+
+  // Same portal must not auto-verify (needs visual confirmation)
+  assert.equal(
+    isHighConfidenceCrossPortalMatch({
+      a: kufarVeliko,
+      b: { ...realtVeliko, ad_id: "109123457", source: "kufar" },
+      matchReason: "geo_150m",
+    }),
+    false,
+  );
+
+  // > 3% price difference must not auto-verify
+  assert.equal(
+    isHighConfidenceCrossPortalMatch({
+      a: kufarVeliko,
+      b: { ...realtVeliko, price_usd: asUsdDollars(94000) },
+      matchReason: "geo_150m",
+    }),
+    false,
+  );
 });

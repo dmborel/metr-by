@@ -223,7 +223,7 @@ export async function runDedupSync(config: CollectorConfig): Promise<void> {
   const verifiedPairs = config.skipImages
     ? []
     : await verifyTier2Pairs(tier1Pairs, undefined, pathHashCache, cacheStats, {
-        maxNewDownloads: 1500,
+        maxNewDownloads: 2500,
         maxDurationMs: 180_000,
         logProgress: true,
       });
