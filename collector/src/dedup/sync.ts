@@ -26,6 +26,7 @@ interface BigQueryDedupRow {
   readonly price_usd: number | string | null;
   readonly rooms: number | string;
   readonly area_total: number | string;
+  readonly area_snb: number | string | null;
   readonly floor: number | string | null;
   readonly total_floors: number | string | null;
   readonly is_new_build: boolean;
@@ -66,6 +67,7 @@ function mapRowToStubListing(row: BigQueryDedupRow, nowIso: string): NormalizedL
   const floor = toNullableNumber(row.floor);
   const totalFloors = toNullableNumber(row.total_floors);
   const area = toNullableNumber(row.area_total) ?? 1;
+  const areaSnb = toNullableNumber(row.area_snb);
   const imagePaths = Array.isArray(row.image_paths)
     ? row.image_paths.filter((p): p is string => typeof p === "string" && p.length > 0)
     : [];
@@ -79,7 +81,7 @@ function mapRowToStubListing(row: BigQueryDedupRow, nowIso: string): NormalizedL
     currency: "USD",
     rooms: toRoomCount(row.rooms),
     area_total: area,
-    area_snb: null,
+    area_snb: areaSnb !== null && areaSnb > 0 ? areaSnb : null,
     area_living: null,
     area_kitchen: null,
     floor: floor !== null ? Math.round(floor) : null,
@@ -136,6 +138,7 @@ export async function fetchActiveSecondaryListingsFromBigQuery(
         price_usd,
         rooms,
         area_total,
+        area_snb,
         floor,
         total_floors,
         is_new_build,
@@ -170,6 +173,7 @@ export async function fetchActiveSecondaryListingsFromBigQuery(
       s.price_usd,
       s.rooms,
       s.area_total,
+      s.area_snb,
       s.floor,
       s.total_floors,
       s.is_new_build,

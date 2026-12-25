@@ -1,9 +1,13 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import sharp from "sharp";
-import { kufarThumbUrl, normalizeMinskAddress, type NormalizedListing } from "@metr-by/shared";
+import { kufarThumbUrl, type NormalizedListing } from "@metr-by/shared";
 import { KUFAR_HEADERS } from "../kufar/client.js";
-import type { CandidatePair } from "./tier1.js";
+import {
+  areasMatchWithin,
+  compareNormalizedBuildings,
+  type CandidatePair,
+} from "./tier1.js";
 
 export interface ImageHashPair {
   readonly path: string;
@@ -290,28 +294,19 @@ export interface Tier2Options {
 
 export function isHighConfidenceCrossPortalMatch(pair: CandidatePair): boolean {
   const { a, b } = pair;
+  if (pair.matchReason === "snb_area_visual") return false;
   if (a.source === b.source) return false;
   if (a.total_floors === null || b.total_floors === null || a.total_floors !== b.total_floors) {
     return false;
   }
-  if (Math.abs(a.area_total - b.area_total) > 0.5) return false;
+  if (!areasMatchWithin(a, b, 0.5)) return false;
   if (a.price_usd === null || b.price_usd === null || a.price_usd <= 0 || b.price_usd <= 0) {
     return false;
   }
   const priceDiffRatio = Math.abs(a.price_usd - b.price_usd) / Math.max(a.price_usd, b.price_usd);
   if (priceDiffRatio > 0.03) return false;
 
-  if (!a.address || !b.address) return false;
-  const na = normalizeMinskAddress(a.address);
-  const nb = normalizeMinskAddress(b.address);
-  if (!na.street_norm || !nb.street_norm || !na.house_norm || !nb.house_norm) return false;
-  if (na.house_norm !== nb.house_norm) return false;
-
-  if (na.street_norm === nb.street_norm) return true;
-  // Match surname-only Realt street names against full Kufar names (e.g. "туровского" vs "кирилла туровского")
-  const lastA = na.street_norm.split(" ").pop();
-  const lastB = nb.street_norm.split(" ").pop();
-  return Boolean(lastA && lastB && lastA.length >= 4 && lastA === lastB);
+  return compareNormalizedBuildings(a, b) === "match";
 }
 
 /**
@@ -420,25 +415,16 @@ export async function verifyTier2Pairs(
   for (const pair of visualPairs) {
     const imgsA = hashesByAd.get(pair.a.ad_id) ?? [];
     const imgsB = hashesByAd.get(pair.b.ad_id) ?? [];
-    let sameExactAddress = pair.matchReason === "yandex_key" || pair.matchReason === "exact_address";
-    if (!sameExactAddress && pair.a.address && pair.b.address) {
-      const na = normalizeMinskAddress(pair.a.address);
-      const nb = normalizeMinskAddress(pair.b.address);
-      if (
-        na.street_norm &&
-        nb.street_norm &&
-        na.house_norm &&
-        nb.house_norm &&
-        na.street_norm === nb.street_norm &&
-        na.house_norm === nb.house_norm
-      ) {
-        sameExactAddress = true;
-      }
-    }
-    const isExactBuildingAndArea =
-      sameExactAddress && Math.abs(pair.a.area_total - pair.b.area_total) <= 0.5;
-    const minMatches = isExactBuildingAndArea ? 1 : MIN_MATCHING_PHOTOS;
-    const maxHamming = isExactBuildingAndArea ? STRICT_EXACT_BUILDING_HAMMING : MAX_HAMMING_DISTANCE;
+    const sameExactAddress =
+      pair.matchReason === "yandex_key" ||
+      pair.matchReason === "exact_address" ||
+      pair.matchReason === "snb_area_visual" ||
+      compareNormalizedBuildings(pair.a, pair.b) === "match";
+    const isExactBuildingMatch =
+      sameExactAddress &&
+      (areasMatchWithin(pair.a, pair.b, 0.5) || pair.matchReason === "snb_area_visual");
+    const minMatches = isExactBuildingMatch ? 1 : MIN_MATCHING_PHOTOS;
+    const maxHamming = isExactBuildingMatch ? STRICT_EXACT_BUILDING_HAMMING : MAX_HAMMING_DISTANCE;
     const matchCount = countVisualMatches(imgsA, imgsB, templateHashes, maxHamming);
     if (matchCount >= minMatches) {
       verified.push(pair);

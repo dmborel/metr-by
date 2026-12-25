@@ -443,7 +443,8 @@ function newBuildBuildingKey(address: string | null): string {
   const norm = normalizeMinskAddress(address);
   if (norm.street_norm) {
     const surname = norm.street_norm.split(" ").pop() ?? norm.street_norm;
-    return `${surname}|${norm.house_norm ?? ""}`;
+    const house = norm.house_norm ? norm.house_norm.replace(/\//g, "к") : "";
+    return `${surname}|${house}`;
   }
   return address.trim().toLowerCase();
 }
@@ -455,97 +456,129 @@ function pricesWithinTwoPercent(a: number | null, b: number | null): boolean {
   return Math.abs(a - b) / Math.max(a, b) <= 0.02;
 }
 
+function mergeIntoExistingRow(
+  out: MutableDisplayRow[],
+  existing: { index: number; row: MutableDisplayRow },
+  incoming: SnapshotRow,
+  src: ListingSource,
+): void {
+  const nextCount = (existing.row.duplicateCount ?? 1) + 1;
+  const sources = existing.row.clusterSources ?? [existing.row.source ?? "kufar"];
+  if (!sources.includes(src)) {
+    sources.push(src);
+  }
+  const prevPrice = existing.row.price_usd ?? Number.MAX_SAFE_INTEGER;
+  const nextPrice = incoming.price_usd ?? Number.MAX_SAFE_INTEGER;
+  if (nextPrice < prevPrice) {
+    const replacement: MutableDisplayRow = {
+      ...incoming,
+      duplicateCount: nextCount,
+      clusterSources: sources,
+    };
+    out[existing.index] = replacement;
+    existing.row = replacement;
+  } else {
+    existing.row.duplicateCount = nextCount;
+    existing.row.clusterSources = sources;
+  }
+}
+
 /**
  * Collapses duplicate rows into a single representative row while preserving sort order:
  * - Secondary listings sharing the same verified `cluster_id` merge into 1 row showing
  *   the lowest price and all participating portals (`clusterSources`, `duplicateCount`).
  * - New-build clones collapse by normalized building (surname + house), rooms, floor,
  *   total_floors, rounded area (±1m²), business-apartment flag, and price within 2% FX jitter.
+ * - Cross-portal pairs where one portal marks a recent building as new-build and the other
+ *   marks it as secondary also collapse on the same exact structural signature.
  */
 export function collapseDuplicateNewBuilds(
   rows: readonly SnapshotRow[],
 ): DisplaySnapshotRow[] {
   const out: MutableDisplayRow[] = [];
-  const seenNewBuild = new Map<string, Array<{ index: number; row: MutableDisplayRow }>>();
+  const seenByAttrKey = new Map<string, Array<{ index: number; row: MutableDisplayRow }>>();
   const seenCluster = new Map<string, { index: number; row: MutableDisplayRow }>();
 
   for (const row of rows) {
     const src: ListingSource = row.source ?? "kufar";
+    const buildingKey = newBuildBuildingKey(row.address);
+    const attrKey =
+      buildingKey && row.floor !== null
+        ? [
+            buildingKey,
+            row.rooms,
+            row.floor,
+            row.total_floors ?? "",
+            row.is_business_apartment ? 1 : 0,
+          ].join("|")
+        : null;
 
     if (!row.is_new_build) {
       const clusterKey = row.cluster_id?.trim();
       if (clusterKey) {
-        const existing = seenCluster.get(clusterKey);
-        if (existing) {
-          const sources = existing.row.clusterSources ?? [existing.row.source ?? "kufar"];
-          if (!sources.includes(src)) {
-            sources.push(src);
-          }
-          const nextCount = (existing.row.duplicateCount ?? 1) + 1;
-          const prevPrice = existing.row.price_usd ?? Number.MAX_SAFE_INTEGER;
-          const nextPrice = row.price_usd ?? Number.MAX_SAFE_INTEGER;
-          if (nextPrice < prevPrice) {
-            const replacement: MutableDisplayRow = {
-              ...row,
-              duplicateCount: nextCount,
-              clusterSources: sources,
-            };
-            out[existing.index] = replacement;
-            existing.row = replacement;
-          } else {
-            existing.row.duplicateCount = nextCount;
-            existing.row.clusterSources = sources;
+        const existingCluster = seenCluster.get(clusterKey);
+        if (existingCluster) {
+          mergeIntoExistingRow(out, existingCluster, row, src);
+          continue;
+        }
+      }
+
+      // Cross-portal fallback when one portal classified the same flat as new-build and the other as secondary
+      if (attrKey) {
+        const bucket = seenByAttrKey.get(attrKey);
+        const crossNewBuildMatch = bucket?.find(
+          (b) =>
+            b.row.is_new_build &&
+            (b.row.source ?? "kufar") !== src &&
+            Math.abs(b.row.area_total - row.area_total) <= 1.0 &&
+            pricesWithinTwoPercent(b.row.price_usd, row.price_usd),
+        );
+        if (crossNewBuildMatch) {
+          mergeIntoExistingRow(out, crossNewBuildMatch, row, src);
+          if (clusterKey) {
+            seenCluster.set(clusterKey, crossNewBuildMatch);
           }
           continue;
         }
-        const entry: MutableDisplayRow = {
-          ...row,
-          duplicateCount: 1,
-          clusterSources: [src],
-        };
-        seenCluster.set(clusterKey, { index: out.length, row: entry });
-        out.push(entry);
-        continue;
       }
 
-      out.push({ ...row, duplicateCount: 1, clusterSources: [src] });
+      const entry: MutableDisplayRow = {
+        ...row,
+        duplicateCount: 1,
+        clusterSources: [src],
+      };
+      const slot = { index: out.length, row: entry };
+      if (clusterKey) {
+        seenCluster.set(clusterKey, slot);
+      }
+      if (attrKey) {
+        const bucket = seenByAttrKey.get(attrKey) ?? [];
+        bucket.push(slot);
+        seenByAttrKey.set(attrKey, bucket);
+      }
+      out.push(entry);
       continue;
     }
 
-    const key = [
-      newBuildBuildingKey(row.address),
-      row.rooms,
-      row.floor ?? "",
-      row.total_floors ?? "",
-      row.is_business_apartment ? 1 : 0,
-    ].join("|");
+    const nbKey =
+      attrKey ??
+      [
+        buildingKey,
+        row.rooms,
+        row.floor ?? "",
+        row.total_floors ?? "",
+        row.is_business_apartment ? 1 : 0,
+      ].join("|");
 
-    const bucket = seenNewBuild.get(key) ?? [];
+    const bucket = seenByAttrKey.get(nbKey) ?? [];
     const existing = bucket.find(
       (b) =>
+        (b.row.is_new_build || (b.row.source ?? "kufar") !== src) &&
         Math.abs(b.row.area_total - row.area_total) <= 1.0 &&
         pricesWithinTwoPercent(b.row.price_usd, row.price_usd),
     );
     if (existing) {
-      const nextCount = (existing.row.duplicateCount ?? 1) + 1;
-      const sources = existing.row.clusterSources ?? [existing.row.source ?? "kufar"];
-      if (!sources.includes(src)) {
-        sources.push(src);
-      }
-      const prevPrice = existing.row.price_usd ?? Number.MAX_SAFE_INTEGER;
-      const nextPrice = row.price_usd ?? Number.MAX_SAFE_INTEGER;
-      if (nextPrice < prevPrice) {
-        const replacement: MutableDisplayRow = {
-          ...row,
-          duplicateCount: nextCount,
-          clusterSources: sources,
-        };
-        out[existing.index] = replacement;
-        existing.row = replacement;
-      } else {
-        existing.row.duplicateCount = nextCount;
-        existing.row.clusterSources = sources;
-      }
+      mergeIntoExistingRow(out, existing, row, src);
     } else {
       const entry: MutableDisplayRow = {
         ...row,
@@ -553,7 +586,7 @@ export function collapseDuplicateNewBuilds(
         clusterSources: [src],
       };
       bucket.push({ index: out.length, row: entry });
-      seenNewBuild.set(key, bucket);
+      seenByAttrKey.set(nbKey, bucket);
       out.push(entry);
     }
   }

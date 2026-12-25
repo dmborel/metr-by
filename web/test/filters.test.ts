@@ -278,6 +278,37 @@ describe("Filter, sort & KPI summary engine", () => {
     expect(collapsed[2]?.duplicateCount).toBe(1);
   });
 
+  it("merges cross-portal duplicates when one portal marks a recent flat as new-build and the other as secondary", () => {
+    const kufarSec: SnapshotRow = {
+      ...SAMPLE[0]!,
+      ad_id: "kufar-mixed-1",
+      source: "kufar",
+      cluster_id: "c-kufar-mixed-1",
+      is_new_build: false,
+      address: "Франциска Скорины ул, 5, Минск",
+      rooms: 1,
+      floor: 2,
+      total_floors: 24,
+      area_total: 46.3,
+      price_usd: asUsdDollars(135006),
+    };
+    const realtNew: SnapshotRow = {
+      ...kufarSec,
+      ad_id: "realt:mixed-1",
+      source: "realt",
+      cluster_id: "c-realt-mixed-1",
+      is_new_build: true,
+      address: "Минск Скорины ул. 5",
+      price_usd: asUsdDollars(135000),
+    };
+
+    const collapsed = collapseDuplicateNewBuilds([kufarSec, realtNew]);
+    expect(collapsed.length).toBe(1);
+    expect(collapsed[0]?.ad_id).toBe("realt:mixed-1");
+    expect(collapsed[0]?.duplicateCount).toBe(2);
+    expect(collapsed[0]?.clusterSources).toEqual(["kufar", "realt"]);
+  });
+
   it("filters by source portal (all, kufar, realt) and builds removable tag", () => {
     const mixed = [
       { ...SAMPLE[0]!, ad_id: "k1", source: "kufar" as const },

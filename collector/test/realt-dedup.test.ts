@@ -1,8 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { asUsdDollars, type NormalizedListing } from "@metr-by/shared";
-import { findTier1CandidatePairs } from "../src/dedup/tier1.js";
-import { isHighConfidenceCrossPortalMatch } from "../src/dedup/tier2.js";
+import {
+  findTier1CandidatePairs,
+  isTier1Match,
+  streetsMatchForDedup,
+} from "../src/dedup/tier1.js";
+import {
+  isHighConfidenceCrossPortalMatch,
+  verifyTier2Pairs,
+  type ImageHashPair,
+} from "../src/dedup/tier2.js";
 import { buildClusters } from "../src/dedup/cluster.js";
 
 function makeFlat(overrides: Partial<NormalizedListing> & { ad_id: string }): NormalizedListing {
@@ -132,4 +140,120 @@ test("isHighConfidenceCrossPortalMatch auto-verifies exact cross-portal secondar
     }),
     false,
   );
+});
+
+test("Tier-1 + Tier-2 auto-verifies full Kufar street names against surname-only Realt.by names and corps/slash houses", async () => {
+  const kufarSkoriny = makeFlat({
+    ad_id: "109200001",
+    source: "kufar",
+    address: "Франциска Скорины ул, 5, Минск",
+    yandex_building_key: "~street-frantsiska-skoriny~house-5",
+    rooms: 1,
+    area_total: 46.3,
+    floor: 2,
+    total_floors: 24,
+    price_usd: asUsdDollars(135006),
+    geo: { lat: 53.9301, lon: 27.6521 },
+  });
+  const realtSkoriny = makeFlat({
+    ad_id: "realt:900001",
+    source: "realt",
+    address: "Минск Скорины ул. 5",
+    yandex_building_key: null,
+    rooms: 1,
+    area_total: 46.3,
+    floor: 2,
+    total_floors: 24,
+    price_usd: asUsdDollars(135006),
+    geo: { lat: 53.93012, lon: 27.65214 },
+  });
+
+  const pairs = findTier1CandidatePairs([kufarSkoriny, realtSkoriny]);
+  assert.equal(pairs.length, 1);
+  assert.equal(isHighConfidenceCrossPortalMatch(pairs[0]!), true);
+  const verified = await verifyTier2Pairs(pairs);
+  assert.equal(verified.length, 1);
+
+  // Corps vs slash house notation (8к1 vs 8/1) matches across portals
+  const kufarCorps = makeFlat({
+    ad_id: "109200002",
+    source: "kufar",
+    address: "Алибегова ул, 8к1, Минск",
+    yandex_building_key: null,
+    rooms: 1,
+    area_total: 45.9,
+    floor: 5,
+    total_floors: 7,
+    price_usd: asUsdDollars(119000),
+  });
+  const realtSlash = makeFlat({
+    ad_id: "realt:900002",
+    source: "realt",
+    address: "Минск Алибегова ул. 8/1",
+    yandex_building_key: null,
+    rooms: 1,
+    area_total: 45.9,
+    floor: 5,
+    total_floors: 7,
+    price_usd: asUsdDollars(119000),
+  });
+  assert.ok(isTier1Match(kufarCorps, realtSlash) !== null);
+
+  // Distinct numbered streets with shared surname must NEVER match
+  assert.equal(streetsMatchForDedup("1-й кольцова", "2-й кольцова"), false);
+  assert.equal(streetsMatchForDedup("ф скорины", "франциска скорины"), true);
+});
+
+test("SNB vs non-SNB area gap (e.g. 50.5m² vs 42.6m²) enters visual-only Tier-2 and merges only on photo match", async () => {
+  const kufarLynkova = makeFlat({
+    ad_id: "109300001",
+    source: "kufar",
+    address: "Михася Лынькова ул, 35, Минск",
+    yandex_building_key: "~street-mihasya-lynkowa~house-35",
+    rooms: 1,
+    area_total: 50.5,
+    area_snb: null,
+    floor: 11,
+    total_floors: 15,
+    price_usd: asUsdDollars(135000),
+    geo: { lat: 53.9271, lon: 27.4932 },
+  });
+  const realtLynkova = makeFlat({
+    ad_id: "realt:930001",
+    source: "realt",
+    address: "Минск Лынькова ул. 35",
+    yandex_building_key: null,
+    rooms: 1,
+    area_total: 42.6,
+    area_snb: null,
+    floor: 11,
+    total_floors: 15,
+    price_usd: asUsdDollars(135000),
+    geo: { lat: 53.92712, lon: 27.49322 },
+  });
+
+  const pairs = findTier1CandidatePairs([kufarLynkova, realtLynkova]);
+  assert.equal(pairs.length, 1);
+  assert.equal(pairs[0]?.matchReason, "snb_area_visual");
+  // Must NOT auto-verify without visual photo confirmation
+  assert.equal(isHighConfidenceCrossPortalMatch(pairs[0]!), false);
+
+  const withoutPhotos = await verifyTier2Pairs(pairs, new Map());
+  assert.equal(withoutPhotos.length, 0);
+
+  const sharedHash: ImageHashPair = {
+    path: "img1.jpg",
+    dhashFull: 0x123456789abcdef0n,
+    dhashCrop: 0x123456789abcdef0n,
+    phashFull: 0x0fedcba987654321n,
+    phashCrop: 0x0fedcba987654321n,
+  };
+  const withPhotoMatch = await verifyTier2Pairs(
+    pairs,
+    new Map([
+      [kufarLynkova.ad_id, [sharedHash]],
+      [realtLynkova.ad_id, [sharedHash]],
+    ]),
+  );
+  assert.equal(withPhotoMatch.length, 1);
 });
