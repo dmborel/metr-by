@@ -41,7 +41,9 @@ function AbsorptionGroup({
               <div className="absorption-row-top">
                 <span className="absorption-label">{label}</span>
                 <span className="absorption-meta num">
-                  <strong>{rate !== null ? `${rate.toFixed(1)}%` : "—"}</strong>
+                  <strong className={rate !== null && rate > 0 ? "text-success" : undefined}>
+                    {rate !== null ? `${rate.toFixed(1)}%` : "—"}
+                  </strong>
                   <span className="muted-inline">
                     {" "}
                     ({row.closed_7d}/{row.active_start_7d})
@@ -89,7 +91,13 @@ export function AbsorptionReport({
       <section className="metric-strip" aria-label="Сводка ликвидности за 7 дней">
         <div className="metric-col-left">
           <div className="metric-label">Поглощение за 7д</div>
-          <div className="metric-value num">
+          <div
+            className={
+              overallRate !== null && overallRate > 0
+                ? "metric-value num text-success"
+                : "metric-value num"
+            }
+          >
             {overallRate !== null ? `${overallRate.toFixed(1)}%` : "—"}
           </div>
           <div className="metric-sub">снято за 7д / активных 7д назад</div>

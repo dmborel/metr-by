@@ -759,15 +759,78 @@ input:focus-visible {
 }
 
 /* Listing detail sheet */
+.photo-gallery {
+  position: relative;
+}
+
 .photo-strip {
   display: flex;
   gap: 8px;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
+  cursor: grab;
+  user-select: none;
+}
+
+.photo-strip[data-dragging="true"] {
+  cursor: grabbing;
 }
 
 .photo-strip::-webkit-scrollbar {
   display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .photo-strip {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong, rgba(255, 255, 255, 0.22)) transparent;
+    padding-bottom: 6px;
+  }
+
+  .photo-strip::-webkit-scrollbar {
+    display: block;
+    height: 5px;
+  }
+
+  .photo-strip::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .photo-strip::-webkit-scrollbar-thumb {
+    background: var(--border-strong, rgba(255, 255, 255, 0.22));
+    border-radius: 999px;
+  }
+}
+
+.photo-nav-btn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(12, 14, 18, 0.78);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 2;
+  transition: background 120ms ease, opacity 120ms ease;
+}
+
+.photo-nav-btn:hover {
+  background: rgba(12, 14, 18, 0.94);
+}
+
+.photo-nav-prev {
+  left: 6px;
+}
+
+.photo-nav-next {
+  right: 6px;
 }
 
 .photo-thumb {
@@ -778,6 +841,7 @@ input:focus-visible {
   border: 1px solid var(--border);
   background: var(--surface);
   flex-shrink: 0;
+  -webkit-user-drag: none;
 }
 
 .photo-placeholder {

@@ -390,4 +390,34 @@ describe("Mobile-First Russian Best Deals Dashboard (ui-sdk)", () => {
     expect(screen.getByText(/Realt\.by #4245708/)).toBeTruthy();
     expect(screen.getByRole("link", { name: /Открыть на Kufar/ })).toBeTruthy();
   });
+
+  it("scrolls photo gallery on desktop via mouse wheel and prev/next buttons", async () => {
+    const user = userEvent.setup();
+    render(<App fetcher={createMockFetch()} />);
+
+    const row = await screen.findByRole("button", { name: /пр-т Дзержинского, 15/i });
+    await user.click(row);
+
+    const strip = (await screen.findByLabelText("Фотографии квартиры")) as HTMLDivElement;
+    Object.defineProperty(strip, "clientWidth", { configurable: true, value: 360 });
+    Object.defineProperty(strip, "scrollWidth", { configurable: true, value: 900 });
+    strip.scrollLeft = 0;
+
+    // Trigger scroll state recalculation
+    strip.dispatchEvent(new Event("scroll"));
+    window.dispatchEvent(new Event("resize"));
+
+    const nextBtn = await screen.findByRole("button", { name: "Следующее фото" });
+    await user.click(nextBtn);
+    expect(strip.scrollLeft).toBeGreaterThan(0);
+
+    const prevAfterNext = strip.scrollLeft;
+    strip.dispatchEvent(new WheelEvent("wheel", { deltaY: 120, cancelable: true }));
+    expect(strip.scrollLeft).toBe(prevAfterNext + 120);
+
+    strip.dispatchEvent(new Event("scroll"));
+    const prevBtn = await screen.findByRole("button", { name: "Предыдущее фото" });
+    await user.click(prevBtn);
+    expect(strip.scrollLeft).toBeLessThan(prevAfterNext + 120);
+  });
 });

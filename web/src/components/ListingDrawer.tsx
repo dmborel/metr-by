@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
   matchesWatchedAddress,
   type CreateWatchlistRequest,
@@ -39,6 +39,144 @@ function formatShortDate(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
   return d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
+}
+
+function PhotoGallery({
+  photos,
+  title,
+  onImageError,
+}: {
+  readonly photos: readonly string[];
+  readonly title: string;
+  readonly onImageError: (path: string) => void;
+}) {
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{ pointerId: number; startX: number; startLeft: number } | null>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+  const [dragging, setDragging] = useState(false);
+
+  const updateScrollState = useCallback(() => {
+    const el = stripRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 2);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+  }, []);
+
+  useEffect(() => {
+    updateScrollState();
+    const el = stripRef.current;
+    if (!el) return;
+
+    // Non-passive listener so vertical mouse wheel translates to horizontal gallery scroll.
+    const onWheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth) return;
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      const atStart = el.scrollLeft <= 0 && e.deltaY < 0;
+      const atEnd = el.scrollLeft + el.clientWidth >= el.scrollWidth - 1 && e.deltaY > 0;
+      if (atStart || atEnd) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    };
+
+    el.addEventListener("wheel", onWheel, { passive: false });
+    window.addEventListener("resize", updateScrollState);
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      window.removeEventListener("resize", updateScrollState);
+    };
+  }, [photos.length, updateScrollState]);
+
+  const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    const el = stripRef.current;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    e.stopPropagation();
+    dragRef.current = { pointerId: e.pointerId, startX: e.clientX, startLeft: el.scrollLeft };
+    el.setPointerCapture?.(e.pointerId);
+    setDragging(true);
+  };
+
+  const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    const el = stripRef.current;
+    if (!drag || !el || drag.pointerId !== e.pointerId) return;
+    el.scrollLeft = drag.startLeft - (e.clientX - drag.startX);
+  };
+
+  const handlePointerEnd = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    dragRef.current = null;
+    stripRef.current?.releasePointerCapture?.(e.pointerId);
+    setDragging(false);
+  };
+
+  const scrollStep = (dir: -1 | 1) => {
+    const el = stripRef.current;
+    if (!el) return;
+    const delta = Math.max(200, Math.round(el.clientWidth * 0.7)) * dir;
+    if (typeof el.scrollBy === "function") {
+      el.scrollBy({ left: delta, behavior: "smooth" });
+    } else {
+      el.scrollLeft += delta;
+    }
+  };
+
+  return (
+    <div className="photo-gallery">
+      <div
+        ref={stripRef}
+        className="photo-strip"
+        aria-label="Фотографии квартиры"
+        tabIndex={0}
+        data-dragging={dragging ? "true" : undefined}
+        onScroll={updateScrollState}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerEnd}
+        onPointerCancel={handlePointerEnd}
+      >
+        {photos.slice(0, 10).map((path) => (
+          <img
+            key={path}
+            src={listingThumbUrl(path)}
+            alt={title}
+            loading="eager"
+            draggable={false}
+            referrerPolicy="no-referrer"
+            className="photo-thumb"
+            onLoad={updateScrollState}
+            onError={() => onImageError(path)}
+          />
+        ))}
+      </div>
+      {canScrollLeft && (
+        <button
+          type="button"
+          className="photo-nav-btn photo-nav-prev"
+          aria-label="Предыдущее фото"
+          onClick={() => scrollStep(-1)}
+        >
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M10 3.5L5.5 8 10 12.5" />
+          </svg>
+        </button>
+      )}
+      {canScrollRight && (
+        <button
+          type="button"
+          className="photo-nav-btn photo-nav-next"
+          aria-label="Следующее фото"
+          onClick={() => scrollStep(1)}
+        >
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M6 3.5L10.5 8 6 12.5" />
+          </svg>
+        </button>
+      )}
+    </div>
+  );
 }
 
 export function ListingDrawer({
@@ -209,21 +347,13 @@ export function ListingDrawer({
             {!loading && listing && (
               <>
                 {photos.length > 0 ? (
-                  <div className="photo-strip" aria-label="Фотографии квартиры">
-                    {photos.slice(0, 6).map((path) => (
-                      <img
-                        key={path}
-                        src={listingThumbUrl(path)}
-                        alt={title}
-                        loading="eager"
-                        referrerPolicy="no-referrer"
-                        className="photo-thumb"
-                        onError={() =>
-                          setFailedImages((prev) => new Set([...prev, path]))
-                        }
-                      />
-                    ))}
-                  </div>
+                  <PhotoGallery
+                    photos={photos}
+                    title={title}
+                    onImageError={(path) =>
+                      setFailedImages((prev) => new Set([...prev, path]))
+                    }
+                  />
                 ) : (
                   <div className="photo-placeholder">Нет доступных фото</div>
                 )}
