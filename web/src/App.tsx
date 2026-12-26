@@ -170,6 +170,7 @@ export function App({ fetcher }: AppProps) {
                 visibleCount={mapAreaResult.inBounds.length}
                 missingCoordsCount={mapAreaResult.missingCoordsCount}
                 geoFilter={filters.geo}
+                apartmentComplex={filters.apartmentComplex}
                 selectedAdId={selectedAdId}
                 selectedBuilding={selectedBuilding}
                 onBoundsChange={handleMapBoundsChange}

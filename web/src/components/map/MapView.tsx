@@ -7,6 +7,7 @@ import type { GeoFilter } from "../../state/search.js";
 import {
   buildWorldClusters,
   clampZoom,
+  computeRowsBounds,
   computeViewportBounds,
   DEFAULT_MAP_VIEW,
   fitBoundsView,
@@ -35,6 +36,7 @@ export interface MapViewProps {
   readonly visibleCount: number;
   readonly missingCoordsCount: number;
   readonly geoFilter: GeoFilter | null;
+  readonly apartmentComplex: string | null;
   readonly selectedAdId: string | null;
   readonly selectedBuilding: SelectedMapBuilding | null;
   readonly onBoundsChange: (bounds: MapBounds) => void;
@@ -90,6 +92,7 @@ export function MapView({
   visibleCount,
   missingCoordsCount,
   geoFilter,
+  apartmentComplex,
   selectedAdId,
   selectedBuilding,
   onBoundsChange,
@@ -231,6 +234,22 @@ export function MapView({
     onSelectBuilding(null);
     animateToView(target, 280);
   }, [geoFilter, animateToView, onSelectBuilding]);
+
+  // Auto-fit when user selects a ЖК (apartmentComplex) via SearchBar
+  const lastComplexRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!apartmentComplex) {
+      lastComplexRef.current = null;
+      return;
+    }
+    if (lastComplexRef.current === apartmentComplex) return;
+    const bounds = computeRowsBounds(rows);
+    if (!bounds) return;
+    lastComplexRef.current = apartmentComplex;
+    const target = fitBoundsView(bounds, sizeRef.current.width, sizeRef.current.height, 15.8);
+    onSelectBuilding(null);
+    animateToView(target, 280);
+  }, [apartmentComplex, rows, animateToView, onSelectBuilding]);
 
   const handleClusterClick = (cluster: MapClusterMarker) => {
     if (cluster.isSameBuilding || view.zoom >= 15.8) {

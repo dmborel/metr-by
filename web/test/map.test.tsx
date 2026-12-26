@@ -12,6 +12,7 @@ import {
   filterRowsInBounds,
   project,
   unproject,
+  viewForGeoFilter,
 } from "../src/components/map/mapMath.js";
 
 beforeAll(() => {
@@ -116,6 +117,24 @@ describe("mapMath", () => {
     expect(m1[0]!.id).toBe(m2[0]!.id);
     expect(m1[0]!.lat).toBeCloseTo(m2[0]!.lat, 6);
     expect(m1[0]!.lon).toBeCloseTo(m2[0]!.lon, 6);
+  });
+
+  it("expands street bbox by radiusMeters in viewForGeoFilter so nearby listings stay in frame", () => {
+    const view = viewForGeoFilter(
+      {
+        label: "Мястровская улица",
+        lat: 53.938,
+        lon: 27.479,
+        radiusMeters: 500,
+        bbox: [53.935, 53.941, 27.475, 27.483],
+      },
+      640,
+      330,
+    );
+    const bounds = computeViewportBounds(view, 640, 330);
+    // Point ~450m north of the bbox edge should still be inside viewport bounds
+    expect(bounds.maxLat).toBeGreaterThan(53.945);
+    expect(bounds.minLat).toBeLessThan(53.931);
   });
 });
 

@@ -147,12 +147,22 @@ export function viewForGeoFilter(
   width: number,
   height: number,
 ): MapViewState {
-  if (geo.bbox) {
-    const [minLat, maxLat, minLon, maxLon] = geo.bbox;
-    return fitBoundsView({ minLat, maxLat, minLon, maxLon }, width, height, 15.5);
-  }
   const latDelta = geo.radiusMeters / 111_000;
   const lonDelta = geo.radiusMeters / (111_000 * Math.cos((geo.lat * Math.PI) / 180));
+  if (geo.bbox) {
+    const [minLat, maxLat, minLon, maxLon] = geo.bbox;
+    return fitBoundsView(
+      {
+        minLat: minLat - latDelta,
+        maxLat: maxLat + latDelta,
+        minLon: minLon - lonDelta,
+        maxLon: maxLon + lonDelta,
+      },
+      width,
+      height,
+      15.5,
+    );
+  }
   return fitBoundsView(
     {
       minLat: geo.lat - latDelta,
@@ -164,6 +174,25 @@ export function viewForGeoFilter(
     height,
     15.5,
   );
+}
+
+export function computeRowsBounds(rows: readonly DisplaySnapshotRow[]): MapBounds | null {
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let minLon = Infinity;
+  let maxLon = -Infinity;
+  let found = false;
+
+  for (const row of rows) {
+    if (row.lat == null || row.lon == null) continue;
+    found = true;
+    if (row.lat < minLat) minLat = row.lat;
+    if (row.lat > maxLat) maxLat = row.lat;
+    if (row.lon < minLon) minLon = row.lon;
+    if (row.lon > maxLon) maxLon = row.lon;
+  }
+
+  return found ? { minLat, maxLat, minLon, maxLon } : null;
 }
 
 export function filterRowsInBounds(
