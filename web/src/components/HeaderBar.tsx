@@ -20,7 +20,7 @@ import type {
 } from "../state/filters.js";
 import { SearchBar } from "./SearchBar.js";
 
-export type AppViewMode = "list" | "trends";
+export type AppViewMode = "list" | "map" | "trends";
 
 interface HeaderBarProps {
   readonly view?: AppViewMode;
@@ -77,17 +77,18 @@ export function HeaderBar({
             aria-label="Раздел"
             value={view}
             onValueChange={(val) => {
-              if (val === "list" || val === "trends") onViewChange(val);
+              if (val === "list" || val === "map" || val === "trends") onViewChange(val);
             }}
           >
             <SegmentedControlIndicator />
             <SegmentedControlItem value="list">Список</SegmentedControlItem>
+            <SegmentedControlItem value="map">Карта</SegmentedControlItem>
             <SegmentedControlItem value="trends">Тренды</SegmentedControlItem>
           </SegmentedControl>
         )}
       </div>
 
-      {view === "list" && (
+      {view !== "trends" && (
         <>
           <div className="topbar-actions">
             <Select

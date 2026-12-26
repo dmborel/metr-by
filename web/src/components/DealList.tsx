@@ -9,6 +9,7 @@ interface DealListProps {
   readonly onLoadMore: () => void;
   readonly onSelect: (row: SnapshotRow) => void;
   readonly onReset: () => void;
+  readonly emptyMessage?: string;
 }
 
 export function DealList({
@@ -17,13 +18,14 @@ export function DealList({
   onLoadMore,
   onSelect,
   onReset,
+  emptyMessage = "Нет квартир по заданным фильтрам.",
 }: DealListProps) {
   const [failedThumbs, setFailedThumbs] = useState<ReadonlySet<string>>(new Set());
 
   if (rows.length === 0) {
     return (
       <div className="empty-state">
-        <div>Нет квартир по заданным фильтрам.</div>
+        <div>{emptyMessage}</div>
         <button type="button" className="link-btn" onClick={onReset}>
           Сбросить фильтры
         </button>
