@@ -92,8 +92,13 @@ export function App({ fetcher }: AppProps) {
   const activeTags = useMemo(() => getActiveFilterTags(filters), [filters]);
 
   const selectedRow = useMemo(
-    () => (selectedAdId ? allRows.find((r) => r.ad_id === selectedAdId) ?? null : null),
-    [allRows, selectedAdId],
+    () =>
+      selectedAdId
+        ? displayRows.find((r) => r.ad_id === selectedAdId) ??
+          allRows.find((r) => r.ad_id === selectedAdId) ??
+          null
+        : null,
+    [displayRows, allRows, selectedAdId],
   );
 
   return (

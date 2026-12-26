@@ -201,12 +201,15 @@ describe("Filter, sort & KPI summary engine", () => {
     expect(collapsed.length).toBe(4);
     expect(collapsed[0]?.ad_id).toBe("nb-1");
     expect(collapsed[0]?.duplicateCount).toBe(3);
+    expect(collapsed[0]?.collapsedSiblings?.map((s) => s.ad_id)).toEqual(["nb-2", "nb-3"]);
     expect(collapsed[1]?.ad_id).toBe("nb-diff-floor");
     expect(collapsed[1]?.duplicateCount).toBe(1);
+    expect(collapsed[1]?.collapsedSiblings).toBeUndefined();
     // Secondary flats with the same cluster_id merge into 1 row keeping the cheapest price & both sources
     expect(collapsed[2]?.ad_id).toBe("realt:999");
     expect(collapsed[2]?.duplicateCount).toBe(2);
     expect(collapsed[2]?.clusterSources).toEqual(["kufar", "realt"]);
+    expect(collapsed[2]?.collapsedSiblings?.map((s) => s.ad_id)).toEqual(["1"]);
     // Distinct cluster_id secondary flat stays separate
     expect(collapsed[3]?.ad_id).toBe("sec-same-attrs");
   });

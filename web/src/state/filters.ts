@@ -431,11 +431,13 @@ export function getActiveFilterTags(state: FilterState): ActiveFilterTag[] {
 export type DisplaySnapshotRow = SnapshotRow & {
   readonly duplicateCount?: number;
   readonly clusterSources?: readonly ListingSource[];
+  readonly collapsedSiblings?: readonly SnapshotRow[];
 };
 
 type MutableDisplayRow = SnapshotRow & {
   duplicateCount?: number;
   clusterSources?: ListingSource[];
+  collapsedSiblings?: SnapshotRow[];
 };
 
 function newBuildBuildingKey(address: string | null): string {
@@ -469,17 +471,26 @@ function mergeIntoExistingRow(
   }
   const prevPrice = existing.row.price_usd ?? Number.MAX_SAFE_INTEGER;
   const nextPrice = incoming.price_usd ?? Number.MAX_SAFE_INTEGER;
+  const prevSiblings = existing.row.collapsedSiblings ?? [];
   if (nextPrice < prevPrice) {
+    const {
+      duplicateCount: _dc,
+      clusterSources: _cs,
+      collapsedSiblings: _sibs,
+      ...prevBase
+    } = existing.row;
     const replacement: MutableDisplayRow = {
       ...incoming,
       duplicateCount: nextCount,
       clusterSources: sources,
+      collapsedSiblings: [...prevSiblings, prevBase],
     };
     out[existing.index] = replacement;
     existing.row = replacement;
   } else {
     existing.row.duplicateCount = nextCount;
     existing.row.clusterSources = sources;
+    existing.row.collapsedSiblings = [...prevSiblings, incoming];
   }
 }
 

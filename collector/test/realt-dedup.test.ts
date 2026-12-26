@@ -199,6 +199,33 @@ test("Tier-1 + Tier-2 auto-verifies full Kufar street names against surname-only
   });
   assert.ok(isTier1Match(kufarCorps, realtSlash) !== null);
 
+  // Space-separated corps on Realt.by ("4 1", "67 1") matches Kufar "4к1", "67к1"
+  const kufarOboinaya = makeFlat({
+    ad_id: "109200003",
+    source: "kufar",
+    address: "Обойная ул, 4к1, Минск",
+    yandex_building_key: null,
+    rooms: 3,
+    area_total: 122.2,
+    floor: 5,
+    total_floors: 10,
+    price_usd: asUsdDollars(300000),
+  });
+  const realtOboinaya = makeFlat({
+    ad_id: "realt:900003",
+    source: "realt",
+    address: "Минск Обойная ул. 4 1",
+    yandex_building_key: null,
+    rooms: 3,
+    area_total: 122.2,
+    floor: 5,
+    total_floors: 10,
+    price_usd: asUsdDollars(300000),
+  });
+  const oboinayaPairs = findTier1CandidatePairs([kufarOboinaya, realtOboinaya]);
+  assert.equal(oboinayaPairs.length, 1);
+  assert.equal(isHighConfidenceCrossPortalMatch(oboinayaPairs[0]!), true);
+
   // Distinct numbered streets with shared surname must NEVER match
   assert.equal(streetsMatchForDedup("1-й кольцова", "2-й кольцова"), false);
   assert.equal(streetsMatchForDedup("ф скорины", "франциска скорины"), true);

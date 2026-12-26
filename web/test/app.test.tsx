@@ -85,6 +85,37 @@ function createMockFetch(): typeof fetch {
         cover_image_path: null,
         ai_verdict: null,
       },
+      ...Array.from({ length: 7 }, (_, i) => ({
+        ad_id: i % 2 === 0 ? `realt:90000${i + 1}` : `200000001${i + 1}`,
+        source: (i % 2 === 0 ? "realt" : "kufar") as "realt" | "kufar",
+        cluster_id: `c-dup-${i + 1}`,
+        price_usd: asUsdDollars(55100 + i * 50),
+        ppsm: 1489,
+        rooms: 1,
+        area_total: 37,
+        floor: 8,
+        total_floors: 25,
+        year_built: 2026,
+        is_new_build: true,
+        is_business_apartment: true,
+        district: "Октябрьский",
+        microdistrict: "Минск-Мир",
+        apartment_complex: "ЖК Minsk World",
+        address: "Брилевская ул, 54, Минск",
+        lat: 53.86,
+        lon: 27.54,
+        house_type: "Каркасно-блочный",
+        flat_repair: "Без отделки",
+        metro_station: "Аэродромная",
+        metro_walk_min: 7,
+        cdom_days: 3,
+        deal_score: 78,
+        peer_discount_pct: 5.5,
+        total_drop_usd: 0,
+        gross_yield_pct: null,
+        cover_image_path: null,
+        ai_verdict: null,
+      })),
     ],
     "2026-12-11T07:00:00Z",
   );
@@ -174,6 +205,51 @@ function createMockFetch(): typeof fetch {
               last_seen_at: "2026-12-11T07:00:00Z",
             },
           ],
+          ai_verdict: null,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    if (url.endsWith("/api/listing/2000000001")) {
+      return new Response(
+        JSON.stringify({
+          listing: {
+            ad_id: "2000000001",
+            source: "kufar",
+            ad_link: "https://re.kufar.by/vi/2000000001",
+            cluster_id: "c-2000000001",
+            status: "active",
+            price_usd: 55000,
+            rooms: 1,
+            area_total: 37,
+            area_snb: null,
+            area_living: null,
+            area_kitchen: null,
+            floor: 8,
+            total_floors: 25,
+            year_built: 2026,
+            is_new_build: 1,
+            is_business_apartment: 1,
+            house_type: "Каркасно-блочный",
+            flat_repair: "Без отделки",
+            balcony: null,
+            district: "Октябрьский",
+            microdistrict: "Минск-Мир",
+            apartment_complex: "ЖК Minsk World",
+            address: "Брилевская ул, 54, Минск",
+            metro_station: "Аэродромная",
+            metro_walk_min: 7,
+            subject: "1-комн. бизнес-апартаменты",
+            body_short: null,
+            image_paths_json: "[]",
+            seller_name: null,
+            trademark: null,
+            deal_score: 79,
+            peer_discount_pct: 5.5,
+            first_seen_at: "2026-12-08T07:00:00Z",
+          },
+          price_history: [],
+          cluster_siblings: [],
           ai_verdict: null,
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
@@ -373,7 +449,25 @@ describe("Mobile-First Russian Best Deals Dashboard (ui-sdk)", () => {
     await user.keyboard("{Escape}");
     const bizCard = await screen.findByRole("button", { name: /Брилевская ул, 54/i });
     expect(bizCard.textContent).toContain("Бизнес-апартаменты");
+    expect(bizCard.textContent).toContain("+7");
     expect(screen.queryByRole("button", { name: /пр-т Дзержинского, 15/i })).toBeNull();
+
+    // Open collapsed new-build drawer -> shows all 8 ads even when API cluster_siblings is empty
+    await user.click(bizCard);
+    expect(await screen.findByText("Объявления (8)")).toBeTruthy();
+
+    const initialLinks = screen.getAllByRole("link", { name: /Открыть на (Kufar|Realt\.by)/ });
+    expect(initialLinks.length).toBe(5);
+    expect(initialLinks[0]?.getAttribute("href")).toBe("https://re.kufar.by/vi/2000000001");
+    expect(initialLinks[1]?.getAttribute("href")).toBe(
+      "https://realt.by/sale-flats/object/900001/",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Показать ещё 3" }));
+    expect(screen.getAllByRole("link", { name: /Открыть на (Kufar|Realt\.by)/ }).length).toBe(8);
+
+    await user.click(screen.getByRole("button", { name: "Свернуть" }));
+    expect(screen.getAllByRole("link", { name: /Открыть на (Kufar|Realt\.by)/ }).length).toBe(5);
   });
 
   it("opens Realt.by URLs directly with Realt.by attribution and cross-portal siblings", async () => {

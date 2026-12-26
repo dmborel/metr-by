@@ -948,6 +948,25 @@ input:focus-visible {
   border-color: var(--border-strong);
 }
 
+.ext-link-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border);
+  background: transparent;
+  color: var(--fg-muted);
+  font-weight: 500;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.ext-link-more:hover {
+  border-color: var(--border-strong);
+  color: var(--fg);
+}
+
 /* Search Bar (Address via OSM Photon + Kufar Link/ID) */
 .search-block {
   position: relative;

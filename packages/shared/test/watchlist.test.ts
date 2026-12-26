@@ -42,6 +42,28 @@ describe("normalizeMinskAddress", () => {
     assert.deepEqual(b, a);
     assert.deepEqual(c, { street_norm: "независимости", house_norm: "116к2" });
     assert.deepEqual(d, { street_norm: "независимости", house_norm: "116/1" });
+
+    // Realt.by space-separated corps ("4 1", "67 1") matches Kufar "4к1", "67к1"
+    assert.deepEqual(normalizeMinskAddress("Минск Обойная ул. 4 1"), {
+      street_norm: "обойная",
+      house_norm: "4к1",
+    });
+    assert.deepEqual(
+      normalizeMinskAddress("Минск Обойная ул. 4 1"),
+      normalizeMinskAddress("Обойная ул, 4к1, Минск"),
+    );
+    assert.deepEqual(
+      normalizeMinskAddress("Минск Захарова ул. 67 1"),
+      normalizeMinskAddress("Захарова ул, 67к1, Минск"),
+    );
+    assert.deepEqual(normalizeMinskAddress("Обойная ул, 4 1, Минск"), {
+      street_norm: "обойная",
+      house_norm: "4к1",
+    });
+    assert.deepEqual(normalizeMinskAddress("ул. 50 лет Победы 12 1"), {
+      street_norm: "50 лет победы",
+      house_norm: "12к1",
+    });
   });
 
   it("supports street-only addresses without house number", () => {

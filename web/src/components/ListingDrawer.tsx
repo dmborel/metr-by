@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import {
   matchesWatchedAddress,
   type CreateWatchlistRequest,
-  type SnapshotRow,
   type WatchlistItem,
 } from "@metr-by/shared";
 import {
@@ -25,11 +24,20 @@ import {
   listingThumbUrl,
   type ListingDetailRecord,
 } from "../api/client.js";
-import { fmtSignedUsd, fmtUsd } from "../state/filters.js";
+import { fmtSignedUsd, fmtUsd, type DisplaySnapshotRow } from "../state/filters.js";
+
+const INITIAL_VISIBLE_LINKS = 5;
+
+function buildFallbackAdLink(adId: string, source: "kufar" | "realt"): string {
+  if (source === "realt") {
+    return `https://realt.by/sale-flats/object/${adId.replace(/^realt:/i, "")}/`;
+  }
+  return `https://re.kufar.by/vi/${adId}`;
+}
 
 interface ListingDrawerProps {
   readonly selectedAdId: string | null;
-  readonly selectedRow: SnapshotRow | null;
+  readonly selectedRow: DisplaySnapshotRow | null;
   readonly onClose: () => void;
   readonly watchlist?: readonly WatchlistItem[];
   readonly watchBusy?: boolean;
@@ -362,10 +370,12 @@ export function ListingDrawer({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [failedImages, setFailedImages] = useState<ReadonlySet<string>>(new Set());
+  const [showAllLinks, setShowAllLinks] = useState(false);
 
   const activeAdId = selectedAdId ?? selectedRow?.ad_id ?? null;
 
   useEffect(() => {
+    setShowAllLinks(false);
     if (!activeAdId) {
       setDetail(null);
       setError(null);
@@ -682,60 +692,111 @@ export function ListingDrawer({
                 )}
 
                 {(() => {
-                  const allAds = [
+                  const adsById = new Map<
+                    string,
                     {
-                      ad_id: listing.ad_id,
-                      source: (listing.source ??
-                        (listing.ad_id.startsWith("realt:") ? "realt" : "kufar")) as
-                        | "kufar"
-                        | "realt",
-                      ad_link: listing.ad_link,
-                      price_usd: listing.price_usd,
-                    },
-                    ...detail.cluster_siblings.map((s) => ({
+                      ad_id: string;
+                      source: "kufar" | "realt";
+                      ad_link: string;
+                      price_usd: number | null;
+                    }
+                  >();
+
+                  const mainSource = (listing.source ??
+                    (listing.ad_id.startsWith("realt:") ? "realt" : "kufar")) as
+                    | "kufar"
+                    | "realt";
+                  adsById.set(listing.ad_id, {
+                    ad_id: listing.ad_id,
+                    source: mainSource,
+                    ad_link: listing.ad_link,
+                    price_usd: listing.price_usd,
+                  });
+
+                  for (const s of detail.cluster_siblings) {
+                    if (adsById.has(s.ad_id)) continue;
+                    const src = (s.source ?? (s.ad_id.startsWith("realt:") ? "realt" : "kufar")) as
+                      | "kufar"
+                      | "realt";
+                    adsById.set(s.ad_id, {
                       ad_id: s.ad_id,
-                      source: (s.source ?? (s.ad_id.startsWith("realt:") ? "realt" : "kufar")) as
-                        | "kufar"
-                        | "realt",
+                      source: src,
                       ad_link: s.ad_link,
                       price_usd: s.price_usd,
-                    })),
-                  ].sort(
-                    (a, b) =>
+                    });
+                  }
+
+                  for (const s of selectedRow?.collapsedSiblings ?? []) {
+                    if (adsById.has(s.ad_id)) continue;
+                    const src = (s.source ?? (s.ad_id.startsWith("realt:") ? "realt" : "kufar")) as
+                      | "kufar"
+                      | "realt";
+                    adsById.set(s.ad_id, {
+                      ad_id: s.ad_id,
+                      source: src,
+                      ad_link: buildFallbackAdLink(s.ad_id, src),
+                      price_usd: s.price_usd,
+                    });
+                  }
+
+                  const allAds = [...adsById.values()].sort((a, b) => {
+                    const priceDiff =
                       (a.price_usd ?? Number.MAX_SAFE_INTEGER) -
-                      (b.price_usd ?? Number.MAX_SAFE_INTEGER),
-                  );
+                      (b.price_usd ?? Number.MAX_SAFE_INTEGER);
+                    return priceDiff !== 0 ? priceDiff : a.ad_id.localeCompare(b.ad_id);
+                  });
 
                   const portalCounts = new Map<string, number>();
                   for (const item of allAds) {
                     portalCounts.set(item.source, (portalCounts.get(item.source) ?? 0) + 1);
                   }
 
+                  const hasOverflow = allAds.length > INITIAL_VISIBLE_LINKS;
+                  const visibleAds =
+                    hasOverflow && !showAllLinks
+                      ? allAds.slice(0, INITIAL_VISIBLE_LINKS)
+                      : allAds;
+                  const hiddenCount = allAds.length - visibleAds.length;
+
                   return (
-                    <div className="ext-links-stack">
-                      {allAds.map((item, idx) => {
-                        const labelPortal = item.source === "realt" ? "Realt.by" : "Kufar";
-                        const dupSamePortal = (portalCounts.get(item.source) ?? 0) > 1;
-                        const shortId = item.ad_id.replace(/^realt:/i, "");
-                        const pricePart =
-                          allAds.length > 1
-                            ? ` · ${item.price_usd !== null ? fmtUsd(item.price_usd) : "Договорная"}`
-                            : "";
-                        const idPart = dupSamePortal ? ` #${shortId}` : "";
-                        return (
-                          <a
-                            key={item.ad_id}
-                            href={item.ad_link}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className={idx === 0 ? "ext-link num" : "ext-link-secondary num"}
+                    <div className={allAds.length > 1 ? "detail-section" : undefined}>
+                      {allAds.length > 1 && (
+                        <div className="field-label num">Объявления ({allAds.length})</div>
+                      )}
+                      <div className="ext-links-stack">
+                        {visibleAds.map((item, idx) => {
+                          const labelPortal = item.source === "realt" ? "Realt.by" : "Kufar";
+                          const dupSamePortal = (portalCounts.get(item.source) ?? 0) > 1;
+                          const shortId = item.ad_id.replace(/^realt:/i, "");
+                          const pricePart =
+                            allAds.length > 1
+                              ? ` · ${item.price_usd !== null ? fmtUsd(item.price_usd) : "Договорная"}`
+                              : "";
+                          const idPart = dupSamePortal ? ` #${shortId}` : "";
+                          return (
+                            <a
+                              key={item.ad_id}
+                              href={item.ad_link}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={idx === 0 ? "ext-link num" : "ext-link-secondary num"}
+                            >
+                              Открыть на {labelPortal}
+                              {idPart}
+                              {pricePart}
+                            </a>
+                          );
+                        })}
+                        {hasOverflow && (
+                          <button
+                            type="button"
+                            className="ext-link-more num"
+                            onClick={() => setShowAllLinks((v) => !v)}
                           >
-                            Открыть на {labelPortal}
-                            {idPart}
-                            {pricePart}
-                          </a>
-                        );
-                      })}
+                            {showAllLinks ? "Свернуть" : `Показать ещё ${hiddenCount}`}
+                          </button>
+                        )}
+                      </div>
                     </div>
                   );
                 })()}
