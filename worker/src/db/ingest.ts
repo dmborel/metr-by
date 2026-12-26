@@ -172,6 +172,7 @@ export async function ingestChunk(
         gross_yield_pct = excluded.gross_yield_pct,
         payback_years = excluded.payback_years,
         list_time = excluded.list_time,
+        first_seen_at = MIN(listings.first_seen_at, excluded.first_seen_at),
         last_seen_at = excluded.last_seen_at,
         consecutive_misses = 0,
         inactive_at = NULL,
@@ -209,7 +210,7 @@ export async function ingestChunk(
     await db.prepare(sql).bind(JSON.stringify(batch)).run();
   }
 
-  // 3. Insert price history events
+  // 3. Insert price history events (idempotent: skip duplicates by observed_at or same-day new_price_usd)
   for (const batch of chunkArray(payload.price_events, BATCH_SIZE)) {
     const sql = `
       INSERT INTO listing_price_history (
@@ -226,9 +227,20 @@ export async function ingestChunk(
         json_extract(value, '$.delta_pct'),
         CASE WHEN json_extract(value, '$.is_alert_worthy') THEN 1 ELSE 0 END
       FROM json_each(?)
+      WHERE NOT EXISTS (
+        SELECT 1 FROM listing_price_history h
+        WHERE h.ad_id = json_extract(value, '$.ad_id')
+          AND (
+            h.observed_at = json_extract(value, '$.observed_at')
+            OR (
+              h.new_price_usd = json_extract(value, '$.new_price_usd')
+              AND ABS(julianday(h.observed_at) - julianday(json_extract(value, '$.observed_at'))) < 1.0
+            )
+          )
+      )
     `;
-    await db.prepare(sql).bind(JSON.stringify(batch)).run();
-    priceEventsInserted += batch.length;
+    const res = await db.prepare(sql).bind(JSON.stringify(batch)).run();
+    priceEventsInserted += Number(res.meta?.changes ?? batch.length);
   }
 
   // 4. Upsert AI verdicts
@@ -401,14 +413,15 @@ export async function ingestChunk(
     snapshotsUpdated += await rebuildSnapshotsFromD1(db, payload.finished_at ?? now);
   }
 
-  // 9. Dispatch watchlist Telegram notifications (never fail ingest on Telegram error)
-  if (env && watches.length > 0 && (newListings.length > 0 || payload.price_events.length > 0)) {
+  // 9. Dispatch watchlist Telegram notifications (never fail ingest on Telegram error; skip historical backfills)
+  const livePriceEvents = payload.price_events.filter((e) => !e.is_backfill);
+  if (env && watches.length > 0 && (newListings.length > 0 || livePriceEvents.length > 0)) {
     try {
       await evaluateAndSendWatchlistAlerts(env, {
         watches,
         newListings,
         allChunkListings: payload.listings,
-        priceEvents: payload.price_events,
+        priceEvents: livePriceEvents,
       });
     } catch (err) {
       console.error("[watchlist] alert dispatch failed:", err);

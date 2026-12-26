@@ -20,6 +20,7 @@ export interface CollectorConfig {
   readonly skipRebuild: boolean;
   readonly dryRun: boolean;
   readonly localFixture: boolean;
+  readonly realtHistoryLimit: number;
   readonly workerUrl: string;
   readonly internalIngestToken: string;
   readonly warehouseSink: WarehouseSinkType;
@@ -44,6 +45,7 @@ export function parseCollectorConfig(
   let skipRebuild = false;
   let dryRun = false;
   let localFixture = false;
+  let realtHistoryLimit = 50;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
@@ -97,6 +99,20 @@ export function parseCollectorConfig(
       dryRun = true;
     } else if (arg === "--local-fixture") {
       localFixture = true;
+    } else if (arg === "--skip-realt-history") {
+      realtHistoryLimit = 0;
+    } else if (arg.startsWith("--realt-history-limit=")) {
+      const n = Number(arg.slice("--realt-history-limit=".length));
+      if (!Number.isInteger(n) || n < 0) {
+        throw new Error(`Invalid --realt-history-limit value: ${arg}`);
+      }
+      realtHistoryLimit = n;
+    } else if (arg === "--realt-history-limit" && argv[i + 1]) {
+      const n = Number(argv[++i]!);
+      if (!Number.isInteger(n) || n < 0) {
+        throw new Error(`Invalid --realt-history-limit value: ${n}`);
+      }
+      realtHistoryLimit = n;
     }
   }
 
@@ -115,6 +131,7 @@ export function parseCollectorConfig(
     skipRebuild,
     dryRun,
     localFixture,
+    realtHistoryLimit,
     workerUrl: (env.WORKER_URL ?? "http://127.0.0.1:8787").replace(/\/+$/, ""),
     internalIngestToken:
       env.INTERNAL_INGEST_TOKEN?.trim() ||

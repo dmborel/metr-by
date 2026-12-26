@@ -6,13 +6,25 @@ import {
   type WatchlistItem,
 } from "@metr-by/shared";
 import {
+  Dialog,
+  DialogBackdrop,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+} from "@ui-sdk/react/dialog";
+import {
   Drawer,
   DrawerBackdrop,
   DrawerClose,
   DrawerContent,
   DrawerTitle,
 } from "@ui-sdk/react/drawer";
-import { fetchListingDetail, listingThumbUrl, type ListingDetailRecord } from "../api/client.js";
+import {
+  fetchListingDetail,
+  listingFullUrl,
+  listingThumbUrl,
+  type ListingDetailRecord,
+} from "../api/client.js";
 import { fmtSignedUsd, fmtUsd } from "../state/filters.js";
 
 interface ListingDrawerProps {
@@ -50,131 +62,288 @@ function PhotoGallery({
   readonly title: string;
   readonly onImageError: (path: string) => void;
 }) {
+  const visiblePhotos = photos.slice(0, 10);
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [zoomed, setZoomed] = useState(false);
+  const [fullFallback, setFullFallback] = useState<ReadonlySet<string>>(new Set());
   const stripRef = useRef<HTMLDivElement | null>(null);
-  const dragRef = useRef<{ pointerId: number; startX: number; startLeft: number } | null>(null);
-  const [canScrollLeft, setCanScrollLeft] = useState(false);
-  const [canScrollRight, setCanScrollRight] = useState(false);
-  const [dragging, setDragging] = useState(false);
+  const swipeRef = useRef<{ x: number; y: number } | null>(null);
 
-  const updateScrollState = useCallback(() => {
-    const el = stripRef.current;
-    if (!el) return;
-    setCanScrollLeft(el.scrollLeft > 2);
-    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
-  }, []);
+  const safeIdx = Math.min(activeIdx, Math.max(0, visiblePhotos.length - 1));
+  const activePath = visiblePhotos[safeIdx] ?? "";
 
   useEffect(() => {
-    updateScrollState();
-    const el = stripRef.current;
-    if (!el) return;
+    setActiveIdx(0);
+    setLightboxOpen(false);
+    setZoomed(false);
+    setFullFallback(new Set());
+  }, [photos.length, visiblePhotos[0]]);
 
-    // Non-passive listener so vertical mouse wheel translates to horizontal gallery scroll.
-    const onWheel = (e: WheelEvent) => {
-      if (el.scrollWidth <= el.clientWidth) return;
-      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-      const atStart = el.scrollLeft <= 0 && e.deltaY < 0;
-      const atEnd = el.scrollLeft + el.clientWidth >= el.scrollWidth - 1 && e.deltaY > 0;
-      if (atStart || atEnd) return;
-      e.preventDefault();
-      el.scrollLeft += e.deltaY;
+  const step = useCallback(
+    (delta: number) => {
+      if (visiblePhotos.length <= 1) return;
+      setActiveIdx((prev) => (prev + delta + visiblePhotos.length) % visiblePhotos.length);
+      setZoomed(false);
+    },
+    [visiblePhotos.length],
+  );
+
+  useEffect(() => {
+    if (!lightboxOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        step(-1);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        step(1);
+      }
     };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [lightboxOpen, step]);
 
-    el.addEventListener("wheel", onWheel, { passive: false });
-    window.addEventListener("resize", updateScrollState);
-    return () => {
-      el.removeEventListener("wheel", onWheel);
-      window.removeEventListener("resize", updateScrollState);
-    };
-  }, [photos.length, updateScrollState]);
+  useEffect(() => {
+    const activeBtn = stripRef.current?.querySelector<HTMLButtonElement>('[data-active="true"]');
+    activeBtn?.scrollIntoView?.({ behavior: "smooth", inline: "center", block: "nearest" });
+  }, [safeIdx]);
 
-  const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.pointerType !== "mouse" || e.button !== 0) return;
-    const el = stripRef.current;
-    if (!el || el.scrollWidth <= el.clientWidth) return;
+  if (visiblePhotos.length === 0) return null;
+
+  const activeThumbSrc = listingThumbUrl(activePath);
+  const activeFullSrc = fullFallback.has(activePath)
+    ? activeThumbSrc
+    : listingFullUrl(activePath);
+
+  const handleSwipeStart = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
-    dragRef.current = { pointerId: e.pointerId, startX: e.clientX, startLeft: el.scrollLeft };
-    el.setPointerCapture?.(e.pointerId);
-    setDragging(true);
+    swipeRef.current = { x: e.clientX, y: e.clientY };
   };
 
-  const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    const el = stripRef.current;
-    if (!drag || !el || drag.pointerId !== e.pointerId) return;
-    el.scrollLeft = drag.startLeft - (e.clientX - drag.startX);
-  };
-
-  const handlePointerEnd = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== e.pointerId) return;
-    dragRef.current = null;
-    stripRef.current?.releasePointerCapture?.(e.pointerId);
-    setDragging(false);
-  };
-
-  const scrollStep = (dir: -1 | 1) => {
-    const el = stripRef.current;
-    if (!el) return;
-    const delta = Math.max(200, Math.round(el.clientWidth * 0.7)) * dir;
-    if (typeof el.scrollBy === "function") {
-      el.scrollBy({ left: delta, behavior: "smooth" });
-    } else {
-      el.scrollLeft += delta;
+  const handleSwipeEnd = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const start = swipeRef.current;
+    swipeRef.current = null;
+    if (!start) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
+      step(dx < 0 ? 1 : -1);
     }
   };
 
   return (
-    <div className="photo-gallery">
+    <div className="photo-gallery" onPointerDown={(e) => e.stopPropagation()}>
       <div
-        ref={stripRef}
-        className="photo-strip"
-        aria-label="Фотографии квартиры"
-        tabIndex={0}
-        data-dragging={dragging ? "true" : undefined}
-        onScroll={updateScrollState}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerEnd}
-        onPointerCancel={handlePointerEnd}
+        className="photo-hero"
+        onPointerDown={handleSwipeStart}
+        onPointerUp={handleSwipeEnd}
       >
-        {photos.slice(0, 10).map((path) => (
+        <img
+          src={activeThumbSrc}
+          alt=""
+          aria-hidden="true"
+          className="photo-hero-blur"
+          referrerPolicy="no-referrer"
+        />
+        <button
+          type="button"
+          className="photo-hero-trigger"
+          aria-label={`Увеличить фото ${safeIdx + 1} из ${visiblePhotos.length}`}
+          onClick={() => {
+            setZoomed(false);
+            setLightboxOpen(true);
+          }}
+        >
           <img
-            key={path}
-            src={listingThumbUrl(path)}
+            src={activeThumbSrc}
             alt={title}
             loading="eager"
             draggable={false}
             referrerPolicy="no-referrer"
-            className="photo-thumb"
-            onLoad={updateScrollState}
-            onError={() => onImageError(path)}
+            className="photo-hero-img"
+            onError={() => onImageError(activePath)}
           />
-        ))}
+        </button>
+
+        {visiblePhotos.length > 1 && (
+          <>
+            <button
+              type="button"
+              className="photo-hero-arrow photo-hero-prev"
+              aria-label="Предыдущее фото"
+              onClick={() => step(-1)}
+            >
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M10 3.5L5.5 8 10 12.5" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="photo-hero-arrow photo-hero-next"
+              aria-label="Следующее фото"
+              onClick={() => step(1)}
+            >
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M6 3.5L10.5 8 6 12.5" />
+              </svg>
+            </button>
+          </>
+        )}
+
+        <button
+          type="button"
+          className="photo-expand-btn"
+          aria-label="Открыть во весь экран"
+          onClick={() => {
+            setZoomed(false);
+            setLightboxOpen(true);
+          }}
+        >
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M10 2h4v4M6 14H2v-4M14 2l-4.5 4.5M2 14l4.5-4.5" />
+          </svg>
+        </button>
+
+        <div className="photo-counter-pill num" data-testid="photo-hero-counter">
+          {safeIdx + 1} / {visiblePhotos.length}
+        </div>
       </div>
-      {canScrollLeft && (
-        <button
-          type="button"
-          className="photo-nav-btn photo-nav-prev"
-          aria-label="Предыдущее фото"
-          onClick={() => scrollStep(-1)}
+
+      {visiblePhotos.length > 1 && (
+        <div
+          ref={stripRef}
+          className="photo-thumb-strip"
+          aria-label="Миниатюры фотографий"
         >
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M10 3.5L5.5 8 10 12.5" />
-          </svg>
-        </button>
+          {visiblePhotos.map((path, i) => (
+            <button
+              key={path}
+              type="button"
+              className="photo-thumb-btn"
+              data-active={i === safeIdx ? "true" : "false"}
+              aria-label={`Фото ${i + 1} из ${visiblePhotos.length}`}
+              onClick={() => setActiveIdx(i)}
+            >
+              <img
+                src={listingThumbUrl(path)}
+                alt=""
+                loading="lazy"
+                draggable={false}
+                referrerPolicy="no-referrer"
+                className="photo-thumb-mini"
+                onError={() => onImageError(path)}
+              />
+            </button>
+          ))}
+        </div>
       )}
-      {canScrollRight && (
-        <button
-          type="button"
-          className="photo-nav-btn photo-nav-next"
-          aria-label="Следующее фото"
-          onClick={() => scrollStep(1)}
-        >
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M6 3.5L10.5 8 6 12.5" />
-          </svg>
-        </button>
-      )}
+
+      <Dialog
+        open={lightboxOpen}
+        onOpenChange={(nextOpen) => {
+          setLightboxOpen(nextOpen);
+          if (!nextOpen) setZoomed(false);
+        }}
+      >
+        <DialogBackdrop className="lightbox-backdrop" />
+        <DialogContent className="lightbox-content">
+          <div className="lightbox-header">
+            <DialogTitle className="lightbox-title num">
+              {safeIdx + 1} / {visiblePhotos.length} · {title}
+            </DialogTitle>
+            <div className="lightbox-actions">
+              <button
+                type="button"
+                className="lightbox-btn"
+                onClick={() => setZoomed((z) => !z)}
+              >
+                {zoomed ? "Сбросить 1×" : "Увеличить 2×"}
+              </button>
+              <DialogClose className="lightbox-close" aria-label="Закрыть просмотр">
+                ✕
+              </DialogClose>
+            </div>
+          </div>
+
+          <div
+            className="lightbox-stage"
+            onPointerDown={handleSwipeStart}
+            onPointerUp={handleSwipeEnd}
+          >
+            {visiblePhotos.length > 1 && (
+              <button
+                type="button"
+                className="lightbox-nav lightbox-prev"
+                aria-label="Предыдущее фото"
+                onClick={() => step(-1)}
+              >
+                ‹
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="lightbox-zoom-wrap"
+              data-zoomed={zoomed ? "true" : "false"}
+              aria-label={zoomed ? "Уменьшить фото" : "Увеличить фото"}
+              onClick={() => setZoomed((z) => !z)}
+            >
+              <img
+                src={activeFullSrc}
+                alt={title}
+                draggable={false}
+                referrerPolicy="no-referrer"
+                className="lightbox-img"
+                onError={() => {
+                  if (!fullFallback.has(activePath)) {
+                    setFullFallback((prev) => new Set([...prev, activePath]));
+                  }
+                }}
+              />
+            </button>
+
+            {visiblePhotos.length > 1 && (
+              <button
+                type="button"
+                className="lightbox-nav lightbox-next"
+                aria-label="Следующее фото"
+                onClick={() => step(1)}
+              >
+                ›
+              </button>
+            )}
+          </div>
+
+          {visiblePhotos.length > 1 && (
+            <div className="lightbox-footer">
+              <div className="lightbox-thumbs" aria-label="Все фотографии">
+                {visiblePhotos.map((path, i) => (
+                  <button
+                    key={path}
+                    type="button"
+                    className="lightbox-thumb-btn"
+                    data-active={i === safeIdx ? "true" : "false"}
+                    aria-label={`Перейти к фото ${i + 1}`}
+                    onClick={() => {
+                      setActiveIdx(i);
+                      setZoomed(false);
+                    }}
+                  >
+                    <img
+                      src={listingThumbUrl(path)}
+                      alt=""
+                      draggable={false}
+                      referrerPolicy="no-referrer"
+                      className="photo-thumb-mini"
+                    />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

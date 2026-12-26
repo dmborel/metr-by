@@ -14,9 +14,20 @@ import { jsonResponse, type WorkerEnv } from "../env.js";
 
 export async function handleGetInternalState(env: WorkerEnv): Promise<Response> {
   const listingsRes = await env.DB.prepare(
-    `SELECT ad_id, source, price_usd, first_price_usd, payload_hash, cluster_id, first_seen_at, consecutive_misses
-     FROM listings
-     WHERE status = 'active'`,
+    `SELECT
+       l.ad_id,
+       l.source,
+       l.price_usd,
+       l.first_price_usd,
+       l.payload_hash,
+       l.cluster_id,
+       l.first_seen_at,
+       l.consecutive_misses,
+       EXISTS (
+         SELECT 1 FROM listing_price_history h WHERE h.ad_id = l.ad_id
+       ) AS has_price_history
+     FROM listings l
+     WHERE l.status = 'active'`,
   ).all<{
     ad_id: string;
     source: "kufar" | "realt";
@@ -26,6 +37,7 @@ export async function handleGetInternalState(env: WorkerEnv): Promise<Response> 
     cluster_id: string;
     first_seen_at: string;
     consecutive_misses: number;
+    has_price_history: number;
   }>();
 
   const rentRes = await env.DB.prepare(
@@ -43,7 +55,17 @@ export async function handleGetInternalState(env: WorkerEnv): Promise<Response> 
   const body: InternalStateResponse = {
     generated_at: new Date().toISOString(),
     active_count: listingsRes.results.length,
-    listings: listingsRes.results,
+    listings: listingsRes.results.map((r) => ({
+      ad_id: r.ad_id,
+      source: r.source,
+      price_usd: r.price_usd,
+      first_price_usd: r.first_price_usd,
+      payload_hash: r.payload_hash,
+      cluster_id: r.cluster_id,
+      first_seen_at: r.first_seen_at,
+      consecutive_misses: r.consecutive_misses,
+      has_price_history: Boolean(r.has_price_history),
+    })),
     rent_benchmarks: rentRes.results,
   };
 

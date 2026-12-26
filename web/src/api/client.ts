@@ -19,6 +19,16 @@ export function listingThumbUrl(imagePath: string): string {
   return kufarThumbUrl(imagePath);
 }
 
+export function listingFullUrl(imagePath: string): string {
+  if (REALT_IMAGE_HOST_RE.test(imagePath)) {
+    return `/api/img?u=${encodeURIComponent(imagePath)}`;
+  }
+  if (/^https?:\/\//i.test(imagePath)) {
+    return imagePath;
+  }
+  return `https://rms.kufar.by/v1/gallery/${imagePath}`;
+}
+
 export interface ListingDetailRecord {
   readonly listing: {
     readonly ad_id: string;

@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
 import {
   extractRealtBootstrapFromHtml,
+  extractRealtPriceHistoryFromHtml,
   parseRealtAd,
+  type ListingStateEntry,
   type RealtBootstrapLookups,
+  type RealtPriceHistoryExtraction,
 } from "@metr-by/shared";
 import type { RawFetchedAd } from "../kufar/client.js";
 
@@ -279,4 +282,74 @@ export async function sweepRealtMinsk(options?: {
       error: err instanceof Error ? err.message : String(err),
     };
   }
+}
+
+export async function fetchRealtPriceHistory(
+  code: string | number,
+  fetcher: typeof fetch = fetch,
+): Promise<RealtPriceHistoryExtraction | null> {
+  const url = `${REALT_BASE_URL}/sale-flats/object/${code}/`;
+  try {
+    const res = await fetcher(url, {
+      method: "GET",
+      headers: {
+        "User-Agent": REALT_HEADERS["User-Agent"]!,
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": REALT_HEADERS["Accept-Language"]!,
+        "Accept-Encoding": "gzip, deflate, br",
+        Referer: REALT_FLATS_URL,
+      },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) return null;
+    const html = await res.text();
+    return extractRealtPriceHistoryFromHtml(html);
+  } catch {
+    return null;
+  }
+}
+
+export async function backfillRealtPriceHistories(
+  items: readonly RawFetchedAd[],
+  priorStateByAd: ReadonlyMap<string, ListingStateEntry>,
+  options: {
+    readonly limit: number;
+    readonly fetcher?: typeof fetch;
+    readonly delayMs?: () => number;
+  },
+): Promise<Map<string, RealtPriceHistoryExtraction>> {
+  const results = new Map<string, RealtPriceHistoryExtraction>();
+  if (options.limit <= 0) return results;
+
+  const candidates: { adId: string; code: string }[] = [];
+  for (const { listing, rawPayload } of items) {
+    if (listing.source !== "realt") continue;
+    const prior = priorStateByAd.get(listing.ad_id);
+    if (prior?.has_price_history) continue;
+
+    const raw = rawPayload as { priceChangeDirection?: unknown; code?: unknown } | null;
+    if (!raw || raw.priceChangeDirection === null || raw.priceChangeDirection === undefined) {
+      continue;
+    }
+    const code =
+      raw.code !== undefined && raw.code !== null
+        ? String(raw.code)
+        : listing.ad_id.replace(/^realt:/, "");
+    if (!code) continue;
+
+    candidates.push({ adId: listing.ad_id, code });
+    if (candidates.length >= options.limit) break;
+  }
+
+  const getDelay = options.delayMs ?? jitteredDelayMs;
+  for (let i = 0; i < candidates.length; i++) {
+    if (i > 0) await sleep(getDelay());
+    const { adId, code } = candidates[i]!;
+    const extracted = await fetchRealtPriceHistory(code, options.fetcher);
+    if (extracted && !extracted.forbidPriceHistory && extracted.points.length > 0) {
+      results.set(adId, extracted);
+    }
+  }
+
+  return results;
 }

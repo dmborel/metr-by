@@ -208,7 +208,7 @@ function createMockFetch(): typeof fetch {
             metro_walk_min: 4,
             subject: "1-комн. квартира",
             body_short: "Отличное состояние",
-            image_paths_json: JSON.stringify(["adim1/sample.jpg"]),
+            image_paths_json: JSON.stringify(["adim1/sample.jpg", "adim1/sample2.jpg"]),
             seller_name: "ООО Риэлт",
             trademark: "ЭТАЖИ",
             deal_score: 91,
@@ -391,33 +391,24 @@ describe("Mobile-First Russian Best Deals Dashboard (ui-sdk)", () => {
     expect(screen.getByRole("link", { name: /Открыть на Kufar/ })).toBeTruthy();
   });
 
-  it("scrolls photo gallery on desktop via mouse wheel and prev/next buttons", async () => {
+  it("navigates hero photo gallery via prev/next buttons and opens zoomed lightbox", async () => {
     const user = userEvent.setup();
     render(<App fetcher={createMockFetch()} />);
 
     const row = await screen.findByRole("button", { name: /пр-т Дзержинского, 15/i });
     await user.click(row);
 
-    const strip = (await screen.findByLabelText("Фотографии квартиры")) as HTMLDivElement;
-    Object.defineProperty(strip, "clientWidth", { configurable: true, value: 360 });
-    Object.defineProperty(strip, "scrollWidth", { configurable: true, value: 900 });
-    strip.scrollLeft = 0;
+    await waitFor(() => {
+      expect(screen.getByTestId("photo-hero-counter").textContent).toBe("1 / 2");
+    });
 
-    // Trigger scroll state recalculation
-    strip.dispatchEvent(new Event("scroll"));
-    window.dispatchEvent(new Event("resize"));
+    await user.click(screen.getByRole("button", { name: "Следующее фото" }));
+    expect(screen.getByTestId("photo-hero-counter").textContent).toBe("2 / 2");
 
-    const nextBtn = await screen.findByRole("button", { name: "Следующее фото" });
-    await user.click(nextBtn);
-    expect(strip.scrollLeft).toBeGreaterThan(0);
+    await user.click(screen.getByRole("button", { name: "Предыдущее фото" }));
+    expect(screen.getByTestId("photo-hero-counter").textContent).toBe("1 / 2");
 
-    const prevAfterNext = strip.scrollLeft;
-    strip.dispatchEvent(new WheelEvent("wheel", { deltaY: 120, cancelable: true }));
-    expect(strip.scrollLeft).toBe(prevAfterNext + 120);
-
-    strip.dispatchEvent(new Event("scroll"));
-    const prevBtn = await screen.findByRole("button", { name: "Предыдущее фото" });
-    await user.click(prevBtn);
-    expect(strip.scrollLeft).toBeLessThan(prevAfterNext + 120);
+    await user.click(screen.getByRole("button", { name: "Открыть во весь экран" }));
+    expect(await screen.findByRole("button", { name: "Увеличить 2×" })).toBeTruthy();
   });
 });

@@ -23,6 +23,7 @@ export const ListingStateEntrySchema = z.object({
   cluster_id: z.string(),
   first_seen_at: z.string(),
   consecutive_misses: z.number().int().nonnegative(),
+  has_price_history: z.boolean().optional(),
 });
 
 export type ListingStateEntry = z.infer<typeof ListingStateEntrySchema>;
@@ -122,6 +123,7 @@ export const IngestPriceEventSchema = z.object({
   delta_usd: z.number().int(),
   delta_pct: z.number(),
   is_alert_worthy: z.boolean(),
+  is_backfill: z.boolean().optional(),
 });
 
 export type IngestPriceEvent = z.infer<typeof IngestPriceEventSchema>;

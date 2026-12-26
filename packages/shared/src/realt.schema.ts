@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { isBusinessApartment } from "./business-apartments.js";
+import { evaluatePriceChange, isLikelyPricingMistake } from "./fx.js";
+import type { IngestPriceEvent } from "./ingest.schema.js";
 import { parseKufarCoordinates, parseRooms, type ParseAdResult } from "./kufar.schema.js";
 import { nearestMetro } from "./metro.js";
 import { asUsdDollars, type UsdDollars } from "./types.js";
@@ -420,4 +422,145 @@ export function parseRealtAd(
       payload_hash: payloadHash,
     },
   };
+}
+
+const RawRealtHistoryEntrySchema = z
+  .object({
+    priceRates: z.record(z.union([z.number(), z.string(), z.null()])).nullable().optional(),
+    priceCurrency: z.number().nullable().optional(),
+    updatedAt: z.string().min(1),
+    status: z.number().int().optional(),
+  })
+  .passthrough();
+
+export interface RealtPriceHistoryPoint {
+  readonly updatedAt: string;
+  readonly priceUsd: number;
+  readonly status: number;
+}
+
+export interface RealtPriceHistoryExtraction {
+  readonly forbidPriceHistory: boolean;
+  readonly points: readonly RealtPriceHistoryPoint[];
+}
+
+function normalizeIsoTimestamp(raw: string): string | null {
+  const ms = Date.parse(raw);
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms).toISOString();
+}
+
+export function extractRealtPriceHistoryFromHtml(html: string): RealtPriceHistoryExtraction {
+  const match = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  if (!match?.[1]) {
+    return { forbidPriceHistory: false, points: [] };
+  }
+
+  let nextData: unknown;
+  try {
+    nextData = JSON.parse(match[1]);
+  } catch {
+    return { forbidPriceHistory: false, points: [] };
+  }
+
+  const obj = (nextData as {
+    props?: {
+      pageProps?: {
+        object?: {
+          accessConfig?: { forbidPriceHistory?: unknown };
+          normalizedPriceHistory?: unknown;
+        };
+      };
+    };
+  })?.props?.pageProps?.object;
+
+  if (!obj) {
+    return { forbidPriceHistory: false, points: [] };
+  }
+
+  const forbidPriceHistory = obj.accessConfig?.forbidPriceHistory === true;
+  if (forbidPriceHistory || !Array.isArray(obj.normalizedPriceHistory)) {
+    return { forbidPriceHistory, points: [] };
+  }
+
+  const points: RealtPriceHistoryPoint[] = [];
+  for (const raw of obj.normalizedPriceHistory) {
+    const parsed = RawRealtHistoryEntrySchema.safeParse(raw);
+    if (!parsed.success) continue;
+    const usdRaw = parsed.data.priceRates?.["840"];
+    const usdNum = typeof usdRaw === "number" ? usdRaw : typeof usdRaw === "string" ? Number(usdRaw) : NaN;
+    if (!Number.isFinite(usdNum) || usdNum <= 0) continue;
+    const iso = normalizeIsoTimestamp(parsed.data.updatedAt);
+    if (!iso) continue;
+    points.push({
+      updatedAt: iso,
+      priceUsd: Math.round(usdNum),
+      status: parsed.data.status ?? 0,
+    });
+  }
+
+  points.sort((a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt));
+  return { forbidPriceHistory, points };
+}
+
+export interface RealtBackfillPlan {
+  readonly firstPriceUsd: number | null;
+  readonly firstSeenAt: string | null;
+  readonly events: readonly IngestPriceEvent[];
+}
+
+export function buildRealtBackfillHistory(input: {
+  readonly adId: string;
+  readonly clusterId: string;
+  readonly currentPriceUsd: number | null;
+  readonly areaTotalM2: number | null;
+  readonly history: RealtPriceHistoryExtraction;
+}): RealtBackfillPlan {
+  const { adId, clusterId, currentPriceUsd, areaTotalM2, history } = input;
+  if (history.forbidPriceHistory || history.points.length === 0) {
+    return { firstPriceUsd: null, firstSeenAt: null, events: [] };
+  }
+
+  const oldest = history.points[0]!;
+  const firstSeenAt = oldest.updatedAt;
+  const firstPriceMistake =
+    currentPriceUsd !== null &&
+    isLikelyPricingMistake(oldest.priceUsd, currentPriceUsd, areaTotalM2);
+  const firstPriceUsd = firstPriceMistake ? null : oldest.priceUsd;
+
+  if (history.points.length < 2) {
+    return { firstPriceUsd, firstSeenAt, events: [] };
+  }
+
+  const events: IngestPriceEvent[] = [];
+  let anchorFirstUsd = firstPriceUsd ?? oldest.priceUsd;
+
+  for (let i = 1; i < history.points.length; i++) {
+    const prev = history.points[i - 1]!;
+    const curr = history.points[i]!;
+    if (isLikelyPricingMistake(prev.priceUsd, curr.priceUsd, areaTotalM2)) {
+      anchorFirstUsd = curr.priceUsd;
+      continue;
+    }
+    const evalRes = evaluatePriceChange(
+      asUsdDollars(prev.priceUsd),
+      asUsdDollars(curr.priceUsd),
+      asUsdDollars(anchorFirstUsd),
+    );
+    if (!evalRes.shouldRecord) continue;
+
+    events.push({
+      ad_id: adId,
+      cluster_id: clusterId,
+      observed_at: curr.updatedAt,
+      prev_price_usd: prev.priceUsd,
+      new_price_usd: curr.priceUsd,
+      delta_usd: evalRes.deltaUsd,
+      delta_pct: evalRes.deltaPct,
+      is_alert_worthy: false,
+      is_backfill: true,
+    });
+  }
+
+  return { firstPriceUsd, firstSeenAt, events };
 }

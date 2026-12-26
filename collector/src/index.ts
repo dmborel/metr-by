@@ -1,5 +1,6 @@
 import {
   asUsdDollars,
+  buildRealtBackfillHistory,
   computeDealScore,
   evaluatePriceChange,
   isLikelyPricingMistake,
@@ -19,7 +20,7 @@ import {
   WEEKLY_RENT_SHARDS,
 } from "./kufar/shards.js";
 import { sweepShard, type RawFetchedAd } from "./kufar/client.js";
-import { sweepRealtMinsk } from "./realt/client.js";
+import { backfillRealtPriceHistories, sweepRealtMinsk } from "./realt/client.js";
 import { computeRentBenchmarks, lookupRentPerM2 } from "./analytics/rent.js";
 import { findTier1CandidatePairs } from "./dedup/tier1.js";
 import { verifyTier2Pairs } from "./dedup/tier2.js";
@@ -251,6 +252,19 @@ async function main(): Promise<void> {
     );
   }
 
+  // 3b. Selective Realt.by historical price-change backfill (polite ~1 req/sec, capped per run)
+  const realtHistories =
+    config.realtHistoryLimit > 0
+      ? await backfillRealtPriceHistories(fetchedItems, priorStateByAd, {
+          limit: config.realtHistoryLimit,
+        })
+      : new Map();
+  if (realtHistories.size > 0) {
+    console.log(
+      `[collector] realt history backfill: enriched ${realtHistories.size} listings (cap=${config.realtHistoryLimit})`,
+    );
+  }
+
   // 4. FX-aware price history + Deal scoring + Delta computation
   const peerMedians = computePeerMedianPpsm(fetchedItems);
   const allScoredListings: IngestListingDelta[] = [];
@@ -262,8 +276,29 @@ async function main(): Promise<void> {
   for (const { listing, rawPayload } of fetchedItems) {
     const prior = priorStateByAd.get(listing.ad_id);
     const clusterId = clustering.clusterIdByAd.get(listing.ad_id) ?? `c-${listing.ad_id}`;
-    const cdomDays = clustering.cdomDaysByCluster.get(clusterId) ?? 0;
-    const firstSeenAt = prior?.first_seen_at ?? finishedAt;
+    const realtHistory = realtHistories.get(listing.ad_id);
+    const backfill = realtHistory
+      ? buildRealtBackfillHistory({
+          adId: listing.ad_id,
+          clusterId,
+          currentPriceUsd: listing.price_usd,
+          areaTotalM2: listing.area_total,
+          history: realtHistory,
+        })
+      : null;
+
+    let firstSeenAt = prior?.first_seen_at ?? finishedAt;
+    let backfilledOrigin = false;
+    if (backfill?.firstSeenAt && Date.parse(backfill.firstSeenAt) < Date.parse(firstSeenAt)) {
+      firstSeenAt = backfill.firstSeenAt;
+      backfilledOrigin = true;
+    }
+
+    const firstMs = Date.parse(firstSeenAt);
+    const derivedCdom = Number.isFinite(firstMs)
+      ? Math.max(0, Math.floor((Date.parse(finishedAt) - firstMs) / 86_400_000))
+      : 0;
+    const cdomDays = Math.max(clustering.cdomDaysByCluster.get(clusterId) ?? 0, derivedCdom);
 
     const peerKey = `${listing.district ?? "__all__"}:${listing.rooms}:${listing.is_new_build ? 1 : 0}:${listing.is_business_apartment ? 1 : 0}`;
     const peerMedianPpsm = peerMedians.get(peerKey) ?? null;
@@ -284,6 +319,16 @@ async function main(): Promise<void> {
     let priceChangedAboveDeadband = false;
     let resolvedFirstPriceUsd: number | null = prior?.first_price_usd ?? listing.price_usd;
     let rebasedFirstPrice = false;
+
+    if (backfill?.firstPriceUsd !== null && backfill?.firstPriceUsd !== undefined) {
+      if (resolvedFirstPriceUsd !== backfill.firstPriceUsd) {
+        resolvedFirstPriceUsd = backfill.firstPriceUsd;
+        rebasedFirstPrice = true;
+      }
+    }
+    if (backfill && backfill.events.length > 0) {
+      priceEvents.push(...backfill.events);
+    }
 
     if (prior) {
       const stepMistake = isLikelyPricingMistake(
@@ -384,7 +429,8 @@ async function main(): Promise<void> {
       prior.payload_hash !== listing.payload_hash ||
       prior.cluster_id !== clusterId ||
       priceChangedAboveDeadband ||
-      rebasedFirstPrice;
+      rebasedFirstPrice ||
+      backfilledOrigin;
 
     if (needsUpsert) {
       deltaListings.push(row);
