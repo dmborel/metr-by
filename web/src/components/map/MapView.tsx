@@ -45,13 +45,7 @@ export interface MapViewProps {
 const FALLBACK_WIDTH = 640;
 const FALLBACK_HEIGHT = 330;
 
-const STYLE_LIGHT = "https://tiles.openfreemap.org/styles/positron";
-const STYLE_DARK = "https://tiles.openfreemap.org/styles/dark";
-
-function detectDarkTheme(): boolean {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
-  return window.matchMedia("(prefers-color-scheme: dark)").matches;
-}
+const STYLE_POSITRON = "https://tiles.openfreemap.org/styles/positron";
 
 function supportsWebGL(): boolean {
   if (typeof document === "undefined") return false;
@@ -160,7 +154,7 @@ export function MapView({
       setWorkerUrl(maplibreWorkerUrl);
       map = new MapLibreMap({
         container,
-        style: detectDarkTheme() ? STYLE_DARK : STYLE_LIGHT,
+        style: STYLE_POSITRON,
         center: [DEFAULT_MAP_VIEW.lon, DEFAULT_MAP_VIEW.lat],
         // MapLibre uses 512px tile zoom (= 256px Web Mercator zoom - 1)
         zoom: DEFAULT_MAP_VIEW.zoom - 1,
@@ -197,19 +191,7 @@ export function MapView({
     map.on("move", handleMove);
     map.on("moveend", handleMoveEnd);
 
-    // Follow OS light/dark theme switches dynamically
-    const mq =
-      typeof window !== "undefined" && typeof window.matchMedia === "function"
-        ? window.matchMedia("(prefers-color-scheme: dark)")
-        : null;
-
-    const handleThemeChange = (e: MediaQueryListEvent) => {
-      map.setStyle(e.matches ? STYLE_DARK : STYLE_LIGHT);
-    };
-    mq?.addEventListener?.("change", handleThemeChange);
-
     return () => {
-      mq?.removeEventListener?.("change", handleThemeChange);
       map.off("style.load", handleStyleLoad);
       map.off("move", handleMove);
       map.off("moveend", handleMoveEnd);

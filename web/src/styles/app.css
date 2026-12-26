@@ -2206,6 +2206,12 @@ input:focus-visible {
   height: 100%;
 }
 
+@media (prefers-color-scheme: dark) {
+  .map-gl-canvas {
+    filter: invert(0.88) hue-rotate(180deg) saturate(0.75) contrast(1.06) brightness(1.02);
+  }
+}
+
 .map-gl-canvas .maplibregl-canvas {
   outline: none;
 }
