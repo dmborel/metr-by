@@ -2252,7 +2252,8 @@ input:focus-visible {
 
 .map-cluster-btn {
   position: absolute;
-  transform: translate(-50%, -50%);
+  left: 0;
+  top: 0;
   border-radius: 999px;
   border: 2px solid color-mix(in srgb, var(--fg) 22%, transparent);
   background: var(--fg);
@@ -2266,12 +2267,12 @@ input:focus-visible {
   pointer-events: auto;
   padding: 0;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
-  transition: transform 120ms ease;
+  will-change: transform;
 }
 
 .map-cluster-btn:hover {
-  transform: translate(-50%, -50%) scale(1.08);
   z-index: 20;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.38);
 }
 
 .map-cluster-btn[data-hot="true"] {
@@ -2286,7 +2287,8 @@ input:focus-visible {
 
 .map-pin-pill {
   position: absolute;
-  transform: translate(-50%, -50%);
+  left: 0;
+  top: 0;
   height: 22px;
   padding: 0 7px;
   border-radius: 999px;
@@ -2301,6 +2303,7 @@ input:focus-visible {
   pointer-events: auto;
   white-space: nowrap;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  will-change: transform;
 }
 
 .map-pin-pill[data-hot="true"] {
@@ -2317,7 +2320,8 @@ input:focus-visible {
 
 .map-pin-dot {
   position: absolute;
-  transform: translate(-50%, -50%);
+  left: 0;
+  top: 0;
   width: 11px;
   height: 11px;
   border-radius: 999px;
@@ -2326,6 +2330,7 @@ input:focus-visible {
   cursor: pointer;
   pointer-events: auto;
   padding: 0;
+  will-change: transform;
 }
 
 .map-pin-dot[data-hot="true"] {
@@ -2333,7 +2338,8 @@ input:focus-visible {
 }
 
 .map-pin-dot[data-selected="true"] {
-  transform: translate(-50%, -50%) scale(1.35);
+  width: 14px;
+  height: 14px;
   background: var(--success);
   z-index: 30;
 }

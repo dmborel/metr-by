@@ -2,17 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fmtCompactUsd, type DisplaySnapshotRow } from "../../state/filters.js";
 import type { GeoFilter } from "../../state/search.js";
 import {
+  buildWorldClusters,
   clampZoom,
-  clusterViewportRows,
   computeViewportBounds,
   DEFAULT_MAP_VIEW,
   fitBoundsView,
   formatBuildingClusterLabel,
+  getClusterZoom,
   MAX_ZOOM,
   metersPerPixel,
   MINSK_CENTER,
   MINSK_RINGS,
   project,
+  projectWorldClustersToViewport,
   unproject,
   viewForGeoFilter,
   type MapBounds,
@@ -402,9 +404,15 @@ export function MapView({
     [view, size.width, size.height],
   );
 
+  const clusterZoom = getClusterZoom(view.zoom);
+  const worldClusters = useMemo(
+    () => buildWorldClusters(rows, clusterZoom),
+    [rows, clusterZoom],
+  );
+
   const markers = useMemo(
-    () => clusterViewportRows(rows, view, size.width, size.height),
-    [rows, view, size.width, size.height],
+    () => projectWorldClustersToViewport(worldClusters, view, size.width, size.height),
+    [worldClusters, view, size.width, size.height],
   );
 
   const ringGeometry = useMemo(() => {
@@ -426,7 +434,7 @@ export function MapView({
     Math.abs(view.lon - DEFAULT_MAP_VIEW.lon) < 0.002 &&
     Math.abs(view.zoom - DEFAULT_MAP_VIEW.zoom) < 0.08;
 
-  const showPricePills = view.zoom >= 13.5 || markers.length <= 18;
+  const showPricePills = view.zoom >= 13.5 || rows.length <= 25;
 
   return (
     <section className="map-section" aria-label="Карта объявлений Минска">
@@ -501,7 +509,9 @@ export function MapView({
                   key={marker.id}
                   type="button"
                   className={showPricePills ? "map-pin-pill num" : "map-pin-dot"}
-                  style={{ left: `${marker.sx}px`, top: `${marker.sy}px` }}
+                  style={{
+                    transform: `translate3d(${marker.sx}px, ${marker.sy}px, 0) translate(-50%, -50%)`,
+                  }}
                   data-hot={isHot ? "true" : undefined}
                   data-selected={isSelected ? "true" : undefined}
                   aria-label={`${row.rooms}к ${label}, ${priceLabel}`}
@@ -527,8 +537,7 @@ export function MapView({
                 type="button"
                 className="map-cluster-btn num"
                 style={{
-                  left: `${marker.sx}px`,
-                  top: `${marker.sy}px`,
+                  transform: `translate3d(${marker.sx}px, ${marker.sy}px, 0) translate(-50%, -50%)`,
                   width: `${diameter}px`,
                   height: `${diameter}px`,
                 }}

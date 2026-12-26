@@ -20,24 +20,36 @@ export interface MapRingSpec {
   readonly dashed: boolean;
 }
 
-export interface MapPinMarker {
+export interface WorldPinCluster {
   readonly kind: "pin";
   readonly id: string;
-  readonly sx: number;
-  readonly sy: number;
+  readonly lat: number;
+  readonly lon: number;
   readonly row: DisplaySnapshotRow;
 }
 
-export interface MapClusterMarker {
+export interface WorldGroupCluster {
   readonly kind: "cluster";
   readonly id: string;
-  readonly sx: number;
-  readonly sy: number;
+  readonly lat: number;
+  readonly lon: number;
   readonly count: number;
   readonly rows: readonly DisplaySnapshotRow[];
   readonly bounds: MapBounds;
   readonly bestDealScore: number;
   readonly isSameBuilding: boolean;
+}
+
+export type WorldCluster = WorldPinCluster | WorldGroupCluster;
+
+export interface MapPinMarker extends WorldPinCluster {
+  readonly sx: number;
+  readonly sy: number;
+}
+
+export interface MapClusterMarker extends WorldGroupCluster {
+  readonly sx: number;
+  readonly sy: number;
 }
 
 export type MapMarker = MapPinMarker | MapClusterMarker;
@@ -179,10 +191,10 @@ export function filterRowsInBounds(
   return { inBounds, missingCoordsCount };
 }
 
-interface MutableCell {
+interface MutableWorldCell {
   rows: DisplaySnapshotRow[];
-  sumX: number;
-  sumY: number;
+  sumLat: number;
+  sumLon: number;
   minLat: number;
   maxLat: number;
   minLon: number;
@@ -190,38 +202,38 @@ interface MutableCell {
   bestDealScore: number;
 }
 
-export function clusterViewportRows(
-  rows: readonly DisplaySnapshotRow[],
-  view: MapViewState,
-  width: number,
-  height: number,
-  cellPx = CLUSTER_CELL_PX,
-): readonly MapMarker[] {
-  const w = Math.max(1, width);
-  const h = Math.max(1, height);
-  const center = project(view.lat, view.lon, view.zoom);
-  const left = center.x - w / 2;
-  const top = center.y - h / 2;
-  const pad = 16;
+/**
+ * Quantizes continuous zoom to an integer cluster zoom level so clusters stay
+ * rock-solid during panning and fractional pinch/wheel zooming.
+ */
+export function getClusterZoom(zoom: number): number {
+  return Math.floor(zoom);
+}
 
-  const cells = new Map<string, MutableCell>();
+/**
+ * Builds world-space clusters for a quantized integer zoom level.
+ * Independent of viewport pan position so panning never shifts cell boundaries.
+ */
+export function buildWorldClusters(
+  rows: readonly DisplaySnapshotRow[],
+  clusterZoom: number,
+  cellPx = CLUSTER_CELL_PX,
+): readonly WorldCluster[] {
+  const cells = new Map<string, MutableWorldCell>();
 
   for (const row of rows) {
     if (row.lat == null || row.lon == null) continue;
-    const p = project(row.lat, row.lon, view.zoom);
-    const sx = p.x - left;
-    const sy = p.y - top;
-    if (sx < -pad || sx > w + pad || sy < -pad || sy > h + pad) continue;
-
-    const gx = Math.floor(sx / cellPx);
-    const gy = Math.floor(sy / cellPx);
+    const wp = project(row.lat, row.lon, clusterZoom);
+    const gx = Math.floor(wp.x / cellPx);
+    const gy = Math.floor(wp.y / cellPx);
     const key = `${gx}:${gy}`;
+
     let cell = cells.get(key);
     if (!cell) {
       cell = {
         rows: [],
-        sumX: 0,
-        sumY: 0,
+        sumLat: 0,
+        sumLon: 0,
         minLat: row.lat,
         maxLat: row.lat,
         minLon: row.lon,
@@ -231,8 +243,8 @@ export function clusterViewportRows(
       cells.set(key, cell);
     }
     cell.rows.push(row);
-    cell.sumX += sx;
-    cell.sumY += sy;
+    cell.sumLat += row.lat;
+    cell.sumLon += row.lon;
     if (row.lat < cell.minLat) cell.minLat = row.lat;
     if (row.lat > cell.maxLat) cell.maxLat = row.lat;
     if (row.lon < cell.minLon) cell.minLon = row.lon;
@@ -240,18 +252,16 @@ export function clusterViewportRows(
     if (row.deal_score > cell.bestDealScore) cell.bestDealScore = row.deal_score;
   }
 
-  const markers: MapMarker[] = [];
+  const clusters: WorldCluster[] = [];
   for (const [key, cell] of cells.entries()) {
     const count = cell.rows.length;
-    const cx = cell.sumX / count;
-    const cy = cell.sumY / count;
     if (count === 1) {
       const row = cell.rows[0]!;
-      markers.push({
+      clusters.push({
         kind: "pin",
-        id: row.ad_id,
-        sx: cx,
-        sy: cy,
+        id: `p:${row.ad_id}`,
+        lat: row.lat!,
+        lon: row.lon!,
         row,
       });
     } else {
@@ -259,11 +269,11 @@ export function clusterViewportRows(
       const lonSpanMeters =
         (cell.maxLon - cell.minLon) * 111_000 * Math.cos((MINSK_CENTER.lat * Math.PI) / 180);
       const isSameBuilding = Math.max(latSpanMeters, lonSpanMeters) < SAME_BUILDING_SPAN_METERS;
-      markers.push({
+      clusters.push({
         kind: "cluster",
-        id: `c:${key}:${cell.rows[0]!.ad_id}`,
-        sx: cx,
-        sy: cy,
+        id: `c:${clusterZoom}:${key}`,
+        lat: cell.sumLat / count,
+        lon: cell.sumLon / count,
         count,
         rows: cell.rows,
         bounds: {
@@ -278,7 +288,45 @@ export function clusterViewportRows(
     }
   }
 
+  return clusters;
+}
+
+/**
+ * Projects pre-computed world clusters to screen coordinates for the current viewport.
+ */
+export function projectWorldClustersToViewport(
+  worldClusters: readonly WorldCluster[],
+  view: MapViewState,
+  width: number,
+  height: number,
+): readonly MapMarker[] {
+  const w = Math.max(1, width);
+  const h = Math.max(1, height);
+  const center = project(view.lat, view.lon, view.zoom);
+  const left = center.x - w / 2;
+  const top = center.y - h / 2;
+  const pad = 44;
+
+  const markers: MapMarker[] = [];
+  for (const c of worldClusters) {
+    const p = project(c.lat, c.lon, view.zoom);
+    const sx = p.x - left;
+    const sy = p.y - top;
+    if (sx < -pad || sx > w + pad || sy < -pad || sy > h + pad) continue;
+    markers.push({ ...c, sx, sy });
+  }
   return markers;
+}
+
+export function clusterViewportRows(
+  rows: readonly DisplaySnapshotRow[],
+  view: MapViewState,
+  width: number,
+  height: number,
+  cellPx = CLUSTER_CELL_PX,
+): readonly MapMarker[] {
+  const world = buildWorldClusters(rows, getClusterZoom(view.zoom), cellPx);
+  return projectWorldClustersToViewport(world, view, width, height);
 }
 
 export function formatBuildingClusterLabel(rows: readonly DisplaySnapshotRow[]): string {

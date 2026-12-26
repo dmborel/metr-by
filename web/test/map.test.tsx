@@ -100,6 +100,23 @@ describe("mapMath", () => {
     expect(pins).toHaveLength(1);
     expect(pins[0]!.row.ad_id).toBe("solo-1");
   });
+
+  it("keeps cluster IDs, counts, and geographic centroids stable while panning and fractional zooming", () => {
+    const rows: DisplaySnapshotRow[] = [
+      makeRow({ ad_id: "a-1", lat: 53.9078, lon: 27.5418 }),
+      makeRow({ ad_id: "a-2", lat: 53.9082, lon: 27.5425 }),
+      makeRow({ ad_id: "a-3", lat: 53.9074, lon: 27.5412 }),
+    ];
+
+    const m1 = clusterViewportRows(rows, { lat: 53.9023, lon: 27.5619, zoom: 11.2 }, 640, 330);
+    const m2 = clusterViewportRows(rows, { lat: 53.9055, lon: 27.555, zoom: 11.75 }, 640, 330);
+
+    expect(m1).toHaveLength(1);
+    expect(m2).toHaveLength(1);
+    expect(m1[0]!.id).toBe(m2[0]!.id);
+    expect(m1[0]!.lat).toBeCloseTo(m2[0]!.lat, 6);
+    expect(m1[0]!.lon).toBeCloseTo(m2[0]!.lon, 6);
+  });
 });
 
 function createMapMockFetch(): typeof fetch {
