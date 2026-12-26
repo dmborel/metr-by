@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Map as MapLibreMap } from "maplibre-gl";
+import { Map as MapLibreMap, setWorkerUrl } from "maplibre-gl";
+import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { fmtCompactUsd, type DisplaySnapshotRow } from "../../state/filters.js";
 import type { GeoFilter } from "../../state/search.js";
@@ -156,6 +157,7 @@ export function MapView({
 
     let map: MapLibreMap;
     try {
+      setWorkerUrl(maplibreWorkerUrl);
       map = new MapLibreMap({
         container,
         style: detectDarkTheme() ? STYLE_DARK : STYLE_LIGHT,
