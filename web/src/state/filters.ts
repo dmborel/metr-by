@@ -472,7 +472,10 @@ function mergeIntoExistingRow(
   const prevPrice = existing.row.price_usd ?? Number.MAX_SAFE_INTEGER;
   const nextPrice = incoming.price_usd ?? Number.MAX_SAFE_INTEGER;
   const prevSiblings = existing.row.collapsedSiblings ?? [];
-  if (nextPrice < prevPrice) {
+  const preferIncoming =
+    nextPrice < prevPrice ||
+    (nextPrice === prevPrice && !existing.row.cover_image_path && Boolean(incoming.cover_image_path));
+  if (preferIncoming) {
     const {
       duplicateCount: _dc,
       clusterSources: _cs,
@@ -534,20 +537,22 @@ export function collapseDuplicateNewBuilds(
         }
       }
 
-      // Cross-portal fallback when one portal classified the same flat as new-build and the other as secondary
+      // Cross-portal fallback for exact same flat across Kufar & Realt.by
+      // (covers both new-build/secondary splits and unclustered secondary cross-portal pairs)
       if (attrKey) {
         const bucket = seenByAttrKey.get(attrKey);
-        const crossNewBuildMatch = bucket?.find(
-          (b) =>
-            b.row.is_new_build &&
-            (b.row.source ?? "kufar") !== src &&
-            Math.abs(b.row.area_total - row.area_total) <= 1.0 &&
-            pricesWithinTwoPercent(b.row.price_usd, row.price_usd),
-        );
-        if (crossNewBuildMatch) {
-          mergeIntoExistingRow(out, crossNewBuildMatch, row, src);
+        const crossPortalMatch = bucket?.find((b) => {
+          if ((b.row.source ?? "kufar") === src) return false;
+          const maxAreaDiff = b.row.is_new_build ? 1.0 : 0.5;
+          return (
+            Math.abs(b.row.area_total - row.area_total) <= maxAreaDiff &&
+            pricesWithinTwoPercent(b.row.price_usd, row.price_usd)
+          );
+        });
+        if (crossPortalMatch) {
+          mergeIntoExistingRow(out, crossPortalMatch, row, src);
           if (clusterKey) {
-            seenCluster.set(clusterKey, crossNewBuildMatch);
+            seenCluster.set(clusterKey, crossPortalMatch);
           }
           continue;
         }

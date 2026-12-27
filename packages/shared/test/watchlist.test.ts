@@ -251,4 +251,19 @@ describe("matchesWatchedAddress", () => {
     });
     assert.equal(badRadius.success, false);
   });
+
+  it("normalizes Realt.by 'просп.' and 'бул.' identically to Kufar 'пр' and 'б-р'", () => {
+    assert.deepEqual(normalizeMinskAddress("Мира пр, 1, Минск"), {
+      street_norm: "мира",
+      house_norm: "1",
+    });
+    assert.deepEqual(normalizeMinskAddress("Минск Мира просп. 1"), {
+      street_norm: "мира",
+      house_norm: "1",
+    });
+    assert.deepEqual(normalizeMinskAddress("Минск Шевченко бул. 12"), {
+      street_norm: "шевченко",
+      house_norm: "12",
+    });
+  });
 });

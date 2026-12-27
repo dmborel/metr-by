@@ -312,6 +312,38 @@ describe("Filter, sort & KPI summary engine", () => {
     expect(collapsed[0]?.clusterSources).toEqual(["kufar", "realt"]);
   });
 
+  it("merges unclustered secondary cross-portal duplicates across 'пр' and 'просп.' and prefers cover photo on tie", () => {
+    const kufarMira: SnapshotRow = {
+      ...SAMPLE[0]!,
+      ad_id: "kufar-mira-1",
+      source: "kufar",
+      cluster_id: "c-kufar-mira-1",
+      is_new_build: false,
+      address: "Мира пр, 1, Минск",
+      rooms: 1,
+      floor: 6,
+      total_floors: 24,
+      area_total: 43.7,
+      price_usd: asUsdDollars(119990),
+      cover_image_path: null,
+    };
+    const realtMira: SnapshotRow = {
+      ...kufarMira,
+      ad_id: "realt:mira-1",
+      source: "realt",
+      cluster_id: "c-realt-mira-1",
+      address: "Минск Мира просп. 1",
+      cover_image_path: "https://static.realt.by/thumb/mira.jpg",
+    };
+
+    const collapsed = collapseDuplicateNewBuilds([kufarMira, realtMira]);
+    expect(collapsed.length).toBe(1);
+    expect(collapsed[0]?.ad_id).toBe("realt:mira-1");
+    expect(collapsed[0]?.cover_image_path).toBe("https://static.realt.by/thumb/mira.jpg");
+    expect(collapsed[0]?.duplicateCount).toBe(2);
+    expect(collapsed[0]?.clusterSources).toEqual(["kufar", "realt"]);
+  });
+
   it("filters by source portal (all, kufar, realt) and builds removable tag", () => {
     const mixed = [
       { ...SAMPLE[0]!, ad_id: "k1", source: "kufar" as const },

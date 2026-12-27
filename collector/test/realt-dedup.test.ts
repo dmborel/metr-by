@@ -226,6 +226,33 @@ test("Tier-1 + Tier-2 auto-verifies full Kufar street names against surname-only
   assert.equal(oboinayaPairs.length, 1);
   assert.equal(isHighConfidenceCrossPortalMatch(oboinayaPairs[0]!), true);
 
+  // Realt.by "просп." matches Kufar "пр" on the same prospect
+  const kufarMira = makeFlat({
+    ad_id: "109200004",
+    source: "kufar",
+    address: "Мира пр, 1, Минск",
+    yandex_building_key: null,
+    rooms: 1,
+    area_total: 43.7,
+    floor: 6,
+    total_floors: 24,
+    price_usd: asUsdDollars(119990),
+  });
+  const realtMira = makeFlat({
+    ad_id: "realt:900004",
+    source: "realt",
+    address: "Минск Мира просп. 1",
+    yandex_building_key: null,
+    rooms: 1,
+    area_total: 43.7,
+    floor: 6,
+    total_floors: 24,
+    price_usd: asUsdDollars(119990),
+  });
+  const miraPairs = findTier1CandidatePairs([kufarMira, realtMira]);
+  assert.equal(miraPairs.length, 1);
+  assert.equal(isHighConfidenceCrossPortalMatch(miraPairs[0]!), true);
+
   // Distinct numbered streets with shared surname must NEVER match
   assert.equal(streetsMatchForDedup("1-й кольцова", "2-й кольцова"), false);
   assert.equal(streetsMatchForDedup("ф скорины", "франциска скорины"), true);
